@@ -7,6 +7,7 @@ import TemplateConfig from '$components/TemplateConfig.svelte';
 import HelpWrapper from '$components/HelpWrapper.svelte';
 import '$scss/app.scss';
 import { devPgn, devBoardMode, devText } from '$configs/defaults';
+import { perfMark, perfReset } from '$utils/perf';
 
 // The logic to mount the app
 const mountApp = () => {
@@ -22,6 +23,8 @@ const mountApp = () => {
       return;
   }
   target.setAttribute('data-mounted', 'true');
+  perfReset();
+  perfMark('mount-start');
 
   // Check if we are in the Python Addon Settings Webview
   if (target.getAttribute('data-mode') === 'addon-settings') {
@@ -60,6 +63,7 @@ const mountApp = () => {
       userText: userTextFromAnki,
     },
   });
+  perfMark('mount-end');
 };
 
 // Expose the function globally so Anki can call it

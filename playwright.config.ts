@@ -12,7 +12,7 @@ import { defineConfig, devices } from '@playwright/test';
  * See https://playwright.dev/docs/test-configuration.
  */
 export default defineConfig({
-  // Behaviour of the card in the browser
+  // Behaviour of the card in the browser; performance is tests/perf (playwright.perf.config.ts)
   testDir: './tests/e2e',
   outputDir: './test-results/e2e',
   /* Run tests in files in parallel */

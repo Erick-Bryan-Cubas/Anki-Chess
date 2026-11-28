@@ -4,6 +4,7 @@ import type { BoardModes } from '$Types/ChessStructs';
 import { untrack } from 'svelte';
 import { Chess, type Square } from 'chess.js';
 import pkg from '../../package.json';
+import { perfMark, perfMarkOnce } from '$utils/perf';
 
 const sfFull = pkg.dependencies.stockfish.replace(/[^0-9.]/g, '');
 const stockfishWorkerUrl = `/_stockfish-${sfFull}-asm.js`;
@@ -434,6 +435,7 @@ export class EngineStore {
         workerReady = false;
 
         if (!stockfishWorker) {
+          perfMark('engine-boot');
           stockfishWorker = new Worker(stockfishWorkerUrl);
         }
 
@@ -463,6 +465,7 @@ export class EngineStore {
           if (msg === 'uciok') stockfishWorker?.postMessage('isready');
           else if (msg === 'readyok') {
             // Initial load finished
+            perfMark('engine-ready');
             // Re-bind the message handler to the CURRENT EngineStore instance
             stockfishWorker!.onmessage = (event) => this.#handleEngineMessage(event);
             workerReady = true;
@@ -647,6 +650,7 @@ export class EngineStore {
 
       this.analysisLines = lines;
       this.nps = this.#currentNps;
+      if (lines.length) perfMarkOnce('engine-first-line');
 
       // Mark the time and clear the timeout handle
       this.#lastInfoUpdate = performance.now();

@@ -98,6 +98,8 @@ jobs:
           python-version: '3.13'
       - run: npm ci
       - run: npm run build:addon
+      # The card's script runs again on each side of each card: its size has a budget
+      - run: npx tsx scripts/test/bundle-report.ts --check
       - uses: actions/upload-artifact@v5
         with:
           name: anki_chess_companion_fork

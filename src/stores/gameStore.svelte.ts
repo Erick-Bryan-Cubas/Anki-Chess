@@ -20,6 +20,7 @@ import { Chessground } from '@lichess-org/chessground';
 import { untrack } from 'svelte';
 
 import { GameStorage } from '$utils/GameStorage';
+import { perfMarkOnce } from '$utils/perf';
 import { getCgConfig } from '$features/board/cgInstance';
 import { assignMirrorState } from '$features/pgn/mirror';
 import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
@@ -740,6 +741,7 @@ export class GameStore {
     // Initialize Chessground
     this.cg = Chessground(node, { fen: this.fen });
     this.cg.set(this.boardConfig);
+    perfMarkOnce('board-ready');
 
     // Observing body to catch shifts from ANY sibling or parent
     const root = document.body;
