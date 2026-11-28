@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Key } from '@lichess-org/chessground/types';
-import type { GameStore } from '../src/stores/gameStore.svelte';
+import type { GameStore } from '../../src/stores/gameStore.svelte';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Anki Desktop also uses Chromium');
 

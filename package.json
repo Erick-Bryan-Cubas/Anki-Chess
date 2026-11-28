@@ -14,6 +14,8 @@
     "build:anki": "npm run build:anki-media && uv run scripts/build_apkg.py",
     "build:addon": "npm run build:anki-media && python scripts/build_addon.py",
     "test:addon": "python -m pytest addon/tests",
+    "test:unit": "vitest run",
+    "test:unit:coverage": "vitest run --coverage",
     "test:web": "playwright test",
     "capture:ankiweb": "python scripts/capture_ankiweb_screenshots.py",
     "preview": "vite preview",
@@ -31,6 +33,7 @@
     "@types/sharp": "^0.31.1",
     "@typescript-eslint/eslint-plugin": "^8.46.3",
     "@typescript-eslint/parser": "^8.46.3",
+    "@vitest/coverage-v8": "^5.1.2",
     "archiver": "^7.0.1",
     "dependency-cruiser": "^17.2.0",
     "eslint": "^9.39.1",
@@ -49,7 +52,8 @@
     "typescript-svelte-plugin": "^0.3.50",
     "unplugin-icons": "^23.0.1",
     "vite": "^7.1.7",
-    "vite-plugin-eslint2": "^5.0.4"
+    "vite-plugin-eslint2": "^5.0.4",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@lichess-org/chessground": "^9.8.5",

@@ -29,6 +29,7 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Tests
+/reports/
 /test-results/
 /playwright-report/
 /blob-report/

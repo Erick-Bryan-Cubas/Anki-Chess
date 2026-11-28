@@ -1,70 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import {
-  checkAttempt,
-  counts,
-  isStructurePgn,
-  parseBoard,
-  parseStructure,
-} from '$features/structure/structure';
+import { checkAttempt } from '$features/structure/structure';
+import { STRUCTURE, BLACK_PAWNS } from '../fixtures/structure';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
-// "Estrutura I (Najdorf)" of the O'Kelly study (w7B3QmIi), as the importer writes it:
-// rebuilt from Black's side, with a [%csl] square and a [%cal] arrow in its plans
-const STRUCTURE = `[Event "#C26 - Estrutura Najdorf II: Introdução"]
-[ChapterName "Estrutura I (Najdorf)"]
-[FEN "8/1p3ppp/p2p4/4p3/4P3/8/PPP2PPP/8 w - - 0 1"]
-[SetUp "1"]
-[Orientation "black"]
-[AnkiChessId "study/w7B3QmIi/3CY8U1bO"]
-[AnkiChessMode "structure"]
-
-{ [%csl Gd5][%cal Gf6d5] Nessa estrutura, os planos giram em torno de d5.
-
-Plano das brancas:
-1. Colocar um cavalo em d5. } *
-`;
-const BLACK_PAWNS = ['b7', 'f7', 'g7', 'h7', 'a6', 'd6', 'e5'];
-
-test.describe('structure logic', () => {
-  test('recognises structure cards', () => {
-    expect(isStructurePgn(STRUCTURE)).toBe(true);
-    // Pasted by hand: a FEN without kings and no moves
-    expect(isStructurePgn('[FEN "8/pp6/8/8/8/8/PP6/8 w - - 0 1"]\n\n{ plans } *')).toBe(true);
-    // The board can play it: an exercise without moves stays a normal card
-    expect(isStructurePgn('[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n\n*')).toBe(false);
-    expect(isStructurePgn('[FEN "8/pp6/8/8/8/8/PP6/8 w - - 0 1"]\n\n1. b4 *')).toBe(false);
-    expect(isStructurePgn('1. e4 e5 *')).toBe(false);
-  });
-
-  test('reads the target, side, plans and marks', () => {
-    const s = parseStructure(STRUCTURE);
-    expect(s.side).toBe('black');
-    expect(s.target.size).toBe(14);
-    expect(counts(s.target, 'black').pawn).toBe(7);
-    expect(s.shapes).toEqual([
-      { orig: 'd5', brush: 'green' },
-      { orig: 'f6', dest: 'd5', brush: 'green' },
-    ]);
-    expect(s.comment).toContain('Plano das brancas:\n1. Colocar um cavalo em d5.');
-    expect(s.comment).not.toContain('%c');
-    expect(s.id).toBe('study/w7B3QmIi/3CY8U1bO');
-  });
-
-  test('checks only your side', () => {
-    const s = parseStructure(STRUCTURE);
-    const board = parseBoard('8/1p3ppp/p7/2p5/4P3/8/PPP2PPP/8');
-    // b7 f7 g7 h7 a6 right, c5 wrong; d6 and e5 missing; the white pawns aren't judged
-    const result = checkAttempt(s.target, board, 'black');
-    expect(result.correct.sort()).toEqual(['a6', 'b7', 'f7', 'g7', 'h7']);
-    expect(result.wrong).toEqual(['c5']);
-    expect(result.missing.sort()).toEqual(['d6', 'e5']);
-    // A knight where a pawn goes is wrong, and the pawn is still missing
-    const knight = new Map(board).set('d6', { role: 'knight', color: 'black' });
-    expect(checkAttempt(s.target, knight, 'black').wrong).toContain('d6');
-    expect(checkAttempt(s.target, knight, 'black').missing).toContain('d6');
-  });
-});
+test.skip(({ browserName }) => browserName !== 'chromium', 'Card tests of the logic only need Chromium');
 
 // --- The card ---
 
