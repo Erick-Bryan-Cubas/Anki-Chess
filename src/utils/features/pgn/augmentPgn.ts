@@ -6,6 +6,38 @@ import type {
 } from '$Types/ChessStructs';
 import { Chess } from 'chess.js';
 
+/*
+ * A move's `history` (the game up to it, as chess.pgn() writes it) is only read when a
+ * move is added in analysis or an AI game is saved. chess.pgn() replays the whole game,
+ * so writing it for every move of the tree cost a replay per move: seconds on a phone for
+ * an analysed game. It is written when it is first read instead, from the moves before.
+ */
+interface Line {
+  startFen: string;
+  previous: Map<CustomPgnMove, CustomPgnMove | null>;
+}
+
+function defineLazyHistory(move: CustomPgnMove, line: Line) {
+  let history: string | undefined;
+  Object.defineProperty(move, 'history', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      if (history === undefined) {
+        const sans: string[] = [];
+        for (let m: CustomPgnMove | null | undefined = move; m; m = line.previous.get(m)) sans.push(m.san);
+        const chess = new Chess(line.startFen);
+        for (let i = sans.length - 1; i >= 0; i--) chess.move(sans[i]);
+        history = chess.pgn();
+      }
+      return history;
+    },
+    set(value: string) {
+      history = value;
+    },
+  });
+}
+
 // Reconstructs game state by current path
 
 export function augmentPgnTree(
@@ -13,12 +45,18 @@ export function augmentPgnTree(
   path: PgnPath,
   chess: Chess,
   mapToPopulate: Map<string, CustomPgnMove>,
+  // The move before this line, and the line's start: kept for the lazy history. The start
+  // is the FEN the game was loaded with (its header), as chess.pgn() writes it: fen() can
+  // differ from it (an en passant square without a capture is left out)
+  before: CustomPgnMove | null = null,
+  line: Line = { startFen: chess.getHeaders().FEN ?? chess.fen(), previous: new Map() },
 ): void {
   if (!moves) return;
 
   for (let i = 0; i < moves.length; i++) {
     const move = moves[i];
     const currentPath: PgnPath = [...path, i];
+    const previous = i > 0 ? moves[i - 1] : before;
 
     let moveResult;
     try {
@@ -31,6 +69,15 @@ export function augmentPgnTree(
     }
 
 
+    // One legal move generation for checkmate and stalemate (each generates the moves
+    // only on its side of the check), and isDraw from them instead of generating again
+    const isCheck = chess.inCheck();
+    const isCheckmate = chess.isCheckmate();
+    const isStalemate = chess.isStalemate();
+    const isThreefoldRepetition = chess.isThreefoldRepetition();
+    const isDraw =
+      chess.isDrawByFiftyMoves() || isStalemate || chess.isInsufficientMaterial() || isThreefoldRepetition;
+
     Object.assign(move, {
       pgnPath: currentPath,
       before: moveResult.before,
@@ -42,13 +89,14 @@ export function augmentPgnTree(
       promotion:
         (moveResult.promotion?.toUpperCase() as SanPromotions) ?? undefined,
 
-      history: chess.pgn(),
-      isCheck: chess.inCheck(),
-      isCheckmate: chess.isCheckmate(),
-      isStalemate: chess.isStalemate(),
-      isThreefoldRepetition: chess.isThreefoldRepetition(),
-      isDraw: chess.isDraw()
+      isCheck,
+      isCheckmate,
+      isStalemate,
+      isThreefoldRepetition,
+      isDraw,
     });
+    line.previous.set(move, previous);
+    defineLazyHistory(move, line);
 
     // update map
     const key = currentPath.join(',');
@@ -58,14 +106,22 @@ export function augmentPgnTree(
       move.variations.forEach((variation, varIndex) => {
         const variationPath: PgnPath = [...currentPath, 'v', varIndex];
         chess.undo();
-        // Pass the map down recursively
-        augmentPgnTree(variation, variationPath, chess, mapToPopulate);
+        // Pass the map down recursively; the variation replaces this move
+        augmentPgnTree(variation, variationPath, chess, mapToPopulate, previous, line);
         chess.move(move.notation.notation);
       });
     }
   }
   // Backtrack to start of branch
   for (let i = 0; i < moves.length; i++) chess.undo();
+}
+
+/** Maps each move of an augmented tree by its path, as augmentPgnTree does. */
+export function indexPgnTree(moves: CustomPgnMove[], map: Map<string, CustomPgnMove>): void {
+  for (const move of moves) {
+    map.set(move.pgnPath.join(','), move);
+    for (const variation of move.variations ?? []) indexPgnTree(variation, map);
+  }
 }
 
 export function addMoveToPgn(

@@ -23,7 +23,7 @@ import { GameStorage } from '$utils/GameStorage';
 import { perfMarkOnce } from '$utils/perf';
 import { getCgConfig } from '$features/board/cgInstance';
 import { assignMirrorState } from '$features/pgn/mirror';
-import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
+import { augmentPgnTree, addMoveToPgn, indexPgnTree } from '$features/pgn/augmentPgn';
 import { playAiMove } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
@@ -227,10 +227,11 @@ export class GameStore {
       const logPgnPath = this.boardMode !== 'Viewer' && this.config.storePgnPath;
       logPgnPath && this.#storage.set('chess_pgnPath', `${newMove.pgnPath}`);
 
-      // Log Ai PGN
-      const aiPgn = newMove.history;
-      const logAiHistory = this.boardMode === 'AI' && aiPgn;
-      logAiHistory && this.#storage.set('chess_aiPgn', `${aiPgn}`);
+      // Log Ai PGN (history is written when read: only read it for an AI game)
+      if (this.boardMode === 'AI') {
+        const aiPgn = newMove.history;
+        aiPgn && this.#storage.set('chess_aiPgn', `${aiPgn}`);
+      }
     });
 
     // --- PUZZLE SCORING ---
@@ -604,17 +605,27 @@ export class GameStore {
 
     mirrorPGN(parsedPgn, mirrorState);
 
-    this.rootGame = parsedPgn;
-    this.startFen = this.rootGame.tags?.FEN ?? DEFAULT_POSITION;
+    this.startFen = parsedPgn.tags?.FEN ?? DEFAULT_POSITION;
 
-    // Wrap the tree augmentation in a try/catch to catch Invalid PGN errors
+    // Wrap the tree augmentation in a try/catch to catch Invalid PGN errors. The tree is
+    // augmented before it becomes state: through the state's proxies, each field of each
+    // move was a signal created and written one by one.
+    let augmented = true;
     try {
-      augmentPgnTree(this.rootGame.moves, [], this.newChess(this.startFen), this.#moveMap);
+      augmentPgnTree(parsedPgn.moves, [], this.newChess(this.startFen), new Map());
     } catch (e) {
+      augmented = false;
       console.warn(e);
       this.parseError =
         e instanceof Error ? e.message : 'An unknown error occurred applying moves.';
+    }
 
+    this.rootGame = parsedPgn;
+    if (augmented) {
+      // The map holds the moves as the state has them (its proxies), so that a move
+      // added through it (addMoveToPgn) shows in the viewer
+      indexPgnTree(this.rootGame.moves, this.#moveMap);
+    } else {
       // Clear the corrupted moves so the app doesn't lock up or crash
       this.rootGame.moves = [];
       this.#moveMap.clear();
