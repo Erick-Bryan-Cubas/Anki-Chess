@@ -80,7 +80,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: lts/*
+          # Node 26 (lts/* since November 2026) never finishes extracting the browsers of
+          # Playwright 1.58: Node 24 until Playwright is updated
+          node-version: 24
           cache: npm
       - run: npm ci
       # A stuck download or extraction fails here in minutes instead of holding the job for an
