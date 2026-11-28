@@ -83,7 +83,12 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
+      # A stuck download or extraction fails here in minutes instead of holding the job for an
+      # hour; DEBUG shows the step it stopped at
       - run: npx playwright install --with-deps
+        timeout-minutes: 15
+        env:
+          DEBUG: pw:install
       - run: npx playwright test
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
