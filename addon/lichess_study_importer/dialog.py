@@ -894,19 +894,23 @@ class StudyImportPage(QWidget):
     def strip_anno(self) -> bool:
         return bool(self.config.get("strip_anno", True))
 
-    def refresh_status(self, row: Row):
+    def refresh_status(self, row: Row, existing: anki_ops.ExistingNotes | None = None):
         if not row.importable:
             row.status, row.card_statuses = "", []
             return
+        existing = existing or anki_ops.ExistingNotes(mw.col)
         row.card_statuses = [
-            anki_ops.card_status(mw.col, card, self.strip_anno)[0] for card, _ in self.row_cards(row)
+            anki_ops.card_status(mw.col, card, self.strip_anno, existing.find(card))[0]
+            for card, _ in self.row_cards(row)
         ]
         found = set(row.card_statuses)
         row.status = found.pop() if len(found) == 1 else "changed"
 
     def refresh_statuses(self):
+        # One lookup of the imported notes for all the rows, not a search per card
+        existing = anki_ops.ExistingNotes(mw.col)
         for row in self.rows:
-            self.refresh_status(row)
+            self.refresh_status(row, existing)
 
     # --- Values of the choice cells ---
 
@@ -1196,10 +1200,11 @@ class StudyImportPage(QWidget):
             self.refresh_row(row)
 
     def notes_of(self, rows: list[Row]) -> list[int]:
+        existing = anki_ops.ExistingNotes(mw.col)
         nids = []
         for row in rows:
             for card, _ in self.row_cards(row):
-                nids += anki_ops.find_existing(mw.col, card)
+                nids += existing.find(card)
         return nids
 
     def on_expand_option(self):

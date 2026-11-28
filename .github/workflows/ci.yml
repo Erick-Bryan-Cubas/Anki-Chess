@@ -25,8 +25,18 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: python -m pip install pytest
-      - run: python -m pytest addon/tests
+      # anki: the tests against a real collection (test_existing_notes.py)
+      - run: python -m pip install pytest pytest-cov anki
+      - run: >
+          python -m pytest addon/tests --junitxml=reports/addon/junit.xml
+          --cov=addon/lichess_study_importer --cov-report=term:skip-covered
+          --cov-report=json:reports/addon/coverage.json
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: addon-test-report
+          path: reports/addon/
+          retention-days: 14
 
   unit:
     name: Card unit tests (Vitest)

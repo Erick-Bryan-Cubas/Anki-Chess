@@ -351,9 +351,66 @@ def card_status(col, card, strip_anno: bool, nids: list[int] | None = None) -> t
     return "same", nids
 
 
+ID_VALUE_RE = re.compile(rf'{ID_TAG} "([^"]*)"', re.IGNORECASE)
+
+
+def _field_ord(col, mid: int, name: str) -> int | None:
+    model = col.models.get(mid)
+    for field in model["flds"] if model else []:
+        if field["name"].lower() == name.lower():
+            return field["ord"]
+    return None
+
+
+class ExistingNotes:
+    """
+    find_existing for a list of cards (the importer's rows, a study being imported again):
+    two searches for all of them instead of one or two per card. Each search reads the PGN
+    field of every note, so a study of 64 chapters took over a second to list in a
+    collection of 25 000 notes. It finds the same notes: by the [AnkiChessId] written in
+    their PGN, else, for notes imported before the id was written, by the key anywhere in
+    the PGN (both, as Anki's search, ignore case). A snapshot: notes added after it was
+    made aren't in it.
+    """
+
+    def __init__(self, col):
+        self._by_id: dict[str, list[int]] = {}
+        self._legacy: list[tuple[int, str]] = []  # (note, its PGN in lowercase): no id in it
+        with_id = col.find_notes(f'"PGN:*{ID_TAG}*"')
+        legacy = col.find_notes(f'"PGN:_*" -"PGN:*{ID_TAG}*"')
+        nids = sorted({*with_id, *legacy})
+        if not nids:
+            return
+        tagged = set(with_id)
+        ords: dict[int, int | None] = {}
+        for nid, mid, flds in col.db.all(f"select id, mid, flds from notes where id in {ids2str(nids)} order by id"):
+            if mid not in ords:
+                ords[mid] = _field_ord(col, mid, "PGN")
+            fields = flds.split("\x1f")
+            if ords[mid] is None or ords[mid] >= len(fields):
+                continue
+            pgn = fields[ords[mid]]
+            if nid in tagged:
+                for key in {k.lower() for k in ID_VALUE_RE.findall(pgn)}:
+                    self._by_id.setdefault(key, []).append(nid)
+            else:
+                self._legacy.append((nid, pgn.lower()))
+
+    def find(self, card) -> list[int]:
+        """The notes imported from a card, as find_existing finds them."""
+        key = card.dedupe_key
+        if not key:
+            return []
+        key = key.lower()
+        if key in self._by_id:
+            return list(self._by_id[key])
+        return [nid for nid, pgn in self._legacy if key in pgn]
+
+
 def card_statuses(col, cards, strip_anno: bool) -> list[tuple[str, list[int]]]:
-    """card_status of each card of a list (the importer's rows)."""
-    return [card_status(col, card, strip_anno) for card in cards]
+    """card_status of each card of a list (the importer's rows), with one ExistingNotes."""
+    existing = ExistingNotes(col)
+    return [card_status(col, card, strip_anno, existing.find(card)) for card in cards]
 
 
 def removed_chapter_notes(col, study_id: str, chapter_ids: set[str]) -> list[int]:
@@ -407,11 +464,13 @@ def import_chapters(
     nids = stats.setdefault("nids", [])
     to_add, to_update = [], []
     moves: dict[int, list[int]] = {}  # deck id -> card ids
+    # The notes are only added at the end: one snapshot finds the existing ones of every row
+    found = ExistingNotes(col) if rows else None
     for ch, model, placement in rows:
         fields = note_fields(ch, strip_anno)
         tags = [*ch.note_tags, *placement.tags]
 
-        existing = [col.get_note(nid) for nid in find_existing(col, ch)]
+        existing = [col.get_note(nid) for nid in found.find(ch)]
         if existing:
             # Changing the note type needs a full sync, so it is only reported:
             # stats["other_type"] = {chosen note type: [note ids]}
