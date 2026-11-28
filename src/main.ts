@@ -1,5 +1,5 @@
 import type { BoardModes } from '$Types/ChessStructs';
-import { mount } from 'svelte';
+import { mount, unmount } from 'svelte';
 import App from './App.svelte';
 import StructureApp from '$components/structure/StructureApp.svelte';
 import { isStructurePgn } from '$features/structure/structure';
@@ -8,6 +8,25 @@ import HelpWrapper from '$components/HelpWrapper.svelte';
 import '$scss/app.scss';
 import { devPgn, devBoardMode, devText } from '$configs/defaults';
 import { perfMark, perfReset } from '$utils/perf';
+
+/*
+ * Anki desktop keeps its webview for the whole review and replaces the card's HTML on each
+ * side of each card, running this script again: the card shown before is gone from the
+ * page, but its app was never unmounted. Its listeners (the arrow keys), timers, observers
+ * and Stockfish analysis kept running, and its DOM in memory, card after card. The card
+ * before is unmounted when a new one mounts, by the script (and Svelte) that mounted it.
+ * One still on the page (another webview, a retained DOM) stays.
+ */
+const unmountPrevious = () => {
+  const previous = window.__ankiChessPrevious;
+  if (!previous || previous.target.isConnected) return;
+  window.__ankiChessPrevious = undefined;
+  try {
+    previous.unmount();
+  } catch (e) {
+    console.warn('AnkiChess: could not unmount the card before', e);
+  }
+};
 
 // The logic to mount the app
 const mountApp = () => {
@@ -54,8 +73,10 @@ const mountApp = () => {
 
   const userTextFromAnki = import.meta.env.DEV ? devText : (textDiv?.innerHTML ?? '');
 
+  unmountPrevious();
+
   // A pawn structure (a FEN with no moves) is rebuilt on its own board, without chess.js
-  mount(isStructurePgn(pgnContent) ? StructureApp : App, {
+  const app = mount(isStructurePgn(pgnContent) ? StructureApp : App, {
     target,
     props: {
       rawPgn: pgnContent,
@@ -63,6 +84,7 @@ const mountApp = () => {
       userText: userTextFromAnki,
     },
   });
+  window.__ankiChessPrevious = { target, unmount: () => unmount(app) };
   perfMark('mount-end');
 };
 
