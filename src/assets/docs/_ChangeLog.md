@@ -1,5 +1,12 @@
 ## Changelog
 
+### Version 1.7.2 (Fork)
+
+* Reviews stay fast from the first card to the last. Each card now cleans up the one shown before it, which kept its keys, timers, board and analysis running in the background: over a long review, memory use stays flat and the arrow keys respond as on the first card.
+* Stockfish starts once per review and the next cards reuse it, so turning on the analysis of the next card shows its first line right away.
+* Games with many variations, such as a game analysed by Lichess, open about ten times faster.
+* The importer lists and updates studies several times faster in large collections.
+
 ### Version 1.7.1 (Fork)
 
 * Legal move destinations use a soft dot that darkens the square, as on Chess.com, so they stay visible on any board theme. Captures show a ring around the piece.
