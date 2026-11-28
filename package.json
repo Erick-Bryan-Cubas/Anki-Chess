@@ -1,7 +1,7 @@
 {
   "name": "ankichess",
   "private": true,
-  "version": "1.7.1",
+  "version": "1.7.2",
   "type": "module",
   "scripts": {
     "test:e2e": "docker run --rm --network='host' -u $(id -u):$(id -g) -v $(pwd):/work/ -w /work/ mcr.microsoft.com/playwright:v1.58.2-jammy npx playwright test",
@@ -14,7 +14,16 @@
     "build:anki": "npm run build:anki-media && uv run scripts/build_apkg.py",
     "build:addon": "npm run build:anki-media && python scripts/build_addon.py",
     "test:addon": "python -m pytest addon/tests",
+    "test:addon:report": "tsx scripts/test/addon.ts unit",
+    "test:addon:perf": "tsx scripts/test/addon.ts perf",
+    "test:unit": "vitest run",
+    "test:unit:coverage": "vitest run --coverage",
+    "test:bench": "vitest bench --run",
     "test:web": "playwright test",
+    "test:perf": "npm run build:anki-media && playwright test -c playwright.perf.config.ts",
+    "test:all": "npm run test:unit:coverage && npm run test:addon:report && npm run test:web",
+    "report:bundle": "tsx scripts/setup-stockfish.ts && tsx scripts/test/bundle-report.ts --build",
+    "report": "tsx scripts/test/report.ts",
     "capture:ankiweb": "python scripts/capture_ankiweb_screenshots.py",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && npm run check:deps",
@@ -31,6 +40,7 @@
     "@types/sharp": "^0.31.1",
     "@typescript-eslint/eslint-plugin": "^8.46.3",
     "@typescript-eslint/parser": "^8.46.3",
+    "@vitest/coverage-v8": "^5.1.2",
     "archiver": "^7.0.1",
     "dependency-cruiser": "^17.2.0",
     "eslint": "^9.39.1",
@@ -39,6 +49,7 @@
     "eslint-plugin-svelte": "^3.13.0",
     "prettier": "^3.6.2",
     "prettier-plugin-svelte": "^3.4.0",
+    "rollup-plugin-visualizer": "^7.3.0",
     "sass": "^1.93.3",
     "sharp": "^0.34.5",
     "svelte": "^5.39.6",
@@ -49,7 +60,8 @@
     "typescript-svelte-plugin": "^0.3.50",
     "unplugin-icons": "^23.0.1",
     "vite": "^7.1.7",
-    "vite-plugin-eslint2": "^5.0.4"
+    "vite-plugin-eslint2": "^5.0.4",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@lichess-org/chessground": "^9.8.5",

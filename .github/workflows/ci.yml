@@ -25,8 +25,37 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: python -m pip install pytest
-      - run: python -m pytest addon/tests
+      # anki: the tests against a real collection (test_existing_notes.py)
+      - run: python -m pip install pytest pytest-cov anki
+      - run: >
+          python -m pytest addon/tests --junitxml=reports/addon/junit.xml
+          --cov=addon/lichess_study_importer --cov-report=term:skip-covered
+          --cov-report=json:reports/addon/coverage.json
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: addon-test-report
+          path: reports/addon/
+          retention-days: 14
+
+  unit:
+    name: Card unit tests (Vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit:coverage
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-test-report
+          path: reports/unit/
+          retention-days: 14
 
   checks:
     name: Type and dependency checks
@@ -43,27 +72,36 @@ jobs:
 
   e2e:
     name: Card tests (Playwright)
-    runs-on: ubuntu-latest
+    # Playwright 1.58 installs its browsers on Ubuntu 24.04, not on 26.04 (ubuntu-latest
+    # since November 2026): move to ubuntu-latest with a Playwright that supports it
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: lts/*
+          # Node 26 (lts/* since November 2026) never finishes extracting the browsers of
+          # Playwright 1.58: Node 24 until Playwright is updated
+          node-version: 24
           cache: npm
       - run: npm ci
+      # A stuck download or extraction fails here in minutes instead of holding the job for an
+      # hour; DEBUG shows the step it stopped at
       - run: npx playwright install --with-deps
+        timeout-minutes: 15
+        env:
+          DEBUG: pw:install
       - run: npx playwright test
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
           name: playwright-report
-          path: playwright-report/
+          path: reports/e2e/
           retention-days: 14
 
   package:
     name: Build .ankiaddon
-    needs: [addon-tests, checks]
+    needs: [addon-tests, unit, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -79,6 +117,8 @@ jobs:
           python-version: '3.13'
       - run: npm ci
       - run: npm run build:addon
+      # The card's script runs again on each side of each card: its size has a budget
+      - run: npx tsx scripts/test/bundle-report.ts --check
       - uses: actions/upload-artifact@v5
         with:
           name: anki_chess_companion_fork

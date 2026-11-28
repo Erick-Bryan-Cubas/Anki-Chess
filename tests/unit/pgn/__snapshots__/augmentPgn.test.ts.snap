@@ -1,0 +1,7 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`augmentPgnTree > augments every move of the analysed PGN as before 1`] = `"8c118f689e50debe5cf63f2a70a2b2eadf135aa0"`;
+
+exports[`augmentPgnTree > augments every move of the chesscom PGN as before 1`] = `"eb1450203fdd744d790da0ba2d862ae292428598"`;
+
+exports[`augmentPgnTree > augments every move of the puzzle PGN as before 1`] = `"25ffb12617f40c9b2fcb9a79aa7b33eb099a20b7"`;

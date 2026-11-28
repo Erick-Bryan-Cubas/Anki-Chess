@@ -13,6 +13,8 @@ declare global {
     };
     updateChessMode?: (mode: string) => void;
     updateRawPgn?: (pgn: string) => void;
+    /** Unmounts the card shown before (main.ts), with the Svelte of the script that mounted it. */
+    __ankiChessPrevious?: { target: HTMLElement; unmount: () => void };
   }
   const showAnswer: () => void | any;
   const AnkiDroidJS: () => void | any;

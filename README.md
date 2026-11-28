@@ -183,11 +183,14 @@ Tags: `lichess::puzzle`, one per theme (`lichess::puzzle::theme::mateIn3`…) an
 
 ```
 addon/lichess_study_importer/   Python add-on: importer, template manager, settings, puzzle sync
-addon/tests/                    Add-on unit tests (pytest) and PGN/JSON fixtures
+addon/tests/                    Add-on unit tests (pytest), PGN/JSON fixtures, perf/ benchmarks
 src/                            Svelte card app (the AnkiChess template's script)
 src/anki_templates/             Card front/back HTML, CSS and default config
 src/assets/docs/                Card help pages shown in the About menu
-tests/                          Card tests (Playwright)
+tests/unit/                     Card unit tests (Vitest)
+tests/e2e/                      Card tests in the browser (Playwright)
+tests/perf/                     Card performance in a stand-in for Anki's reviewer (Playwright)
+tests/bench/                    Micro-benchmarks of the card's PGN handling (Vitest)
 prototypes/usabilidade/         Usability previews of the card and an offline Anki Desktop preview
 scripts/                        Build, packaging and screenshot scripts
 docs/                           README images and the AnkiWeb listing (description and screenshots)
@@ -197,7 +200,7 @@ docs/                           README images and the AnkiWeb listing (descripti
 ### Requirements
 
 - Node.js (LTS) and npm
-- Python 3.13 with `pytest` for the add-on tests
+- Python 3.13 with `pytest` for the add-on tests (and `anki`, `pytest-benchmark` in `.venv` for the tests against a real collection)
 - [uv](https://docs.astral.sh/uv/) only for the example deck (`npm run build:anki`)
 
 ```bash
@@ -211,11 +214,17 @@ npm install
 | `npm run dev` | Card app in the browser with Vite |
 | `npm run check` | Svelte, TypeScript and dependency checks |
 | `npm run test:addon` | Add-on unit tests (pytest) |
+| `npm run test:unit` | Card unit tests (Vitest; `test:unit:coverage` with coverage) |
 | `npm run test:web` | Card tests (Playwright; run `npx playwright install` once) |
+| `npm run test:perf` | Card performance on the production build (`PERF_LABEL` names the run) |
+| `npm run test:addon:perf` | Add-on benchmarks against a collection of 25,000 notes |
+| `npm run report` | `reports/summary.md`: every result, and the performance against the baseline |
 | `npm run build:anki-media` | Card script and Stockfish into `dist-anki/collection.media/` |
 | `npm run build:addon` | `dist-anki/anki_chess_companion_fork.ankiaddon` |
 | `npm run build:anki` | Example deck `dist-anki/ankichess.apkg` (uses uv) |
 | `npm run capture:ankiweb` | Screenshots for the AnkiWeb listing into `docs/ankiweb/` (Windows, needs Anki Desktop and a built add-on) |
+
+Tests, reports and how to measure inside Anki: [docs/testes.md](docs/testes.md) (Portuguese).
 
 To develop the add-on in a live Anki, link the folder into `addons21` (PowerShell):
 

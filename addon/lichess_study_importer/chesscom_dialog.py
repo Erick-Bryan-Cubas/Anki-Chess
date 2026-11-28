@@ -538,7 +538,7 @@ class GameImportPage(QWidget):
 
     def show_cards(self, cards):
         self.cards = sorted(cards, key=lambda c: (c.ply, c.kind))
-        self.statuses = [anki_ops.card_status(mw.col, c, False)[0] for c in self.cards]
+        self.statuses = [status for status, _ in anki_ops.card_statuses(mw.col, self.cards, False)]
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.cards))
         for row, card in enumerate(self.cards):

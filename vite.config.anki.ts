@@ -3,6 +3,7 @@ import { sharedViteConfig } from './shared-vite-config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { resolve } from 'path';
 import Icons from 'unplugin-icons/vite';
+import { visualizer } from 'rollup-plugin-visualizer';
 import fs from 'fs';
 
 const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf-8'));
@@ -35,6 +36,14 @@ export default defineConfig(sharedViteConfig({
       compiler: 'svelte',
       autoInstall: true,
     }),
+    // ANALYZE=1: a treemap of what the card's script is made of (npm run report:bundle)
+    !!process.env.ANALYZE &&
+      visualizer({
+        filename: 'reports/bundle/treemap.html',
+        template: 'treemap',
+        gzipSize: true,
+        title: `AnkiChess ${pkg.version}`,
+      }),
   ],
   // anki requires relative paths (./) because files are served locally
   base: './',

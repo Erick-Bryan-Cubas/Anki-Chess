@@ -118,6 +118,7 @@ def update_rows(col, results, strip_anno: bool, report: dict, new: NewChapters |
     new, the chapters added to it on Lichess since it was imported.
     """
     rows = []
+    existing = anki_ops.ExistingNotes(col)  # one lookup for the chapters of every study
     for study_id, value in results:
         if isinstance(value, LichessError):
             report["errors"].append((study_id, error_text(value)))
@@ -131,7 +132,7 @@ def update_rows(col, results, strip_anno: bool, report: dict, new: NewChapters |
                 continue
             try:
                 tags = decks.chapter_tags(ch, decks.suggest_kind(ch))
-                found = [(card, anki_ops.find_existing(col, card)) for card in chapter_cards(ch, strip_anno, col)]
+                found = [(card, existing.find(card)) for card in chapter_cards(ch, strip_anno, col)]
                 found = [(card, nids) for card, nids in found if nids]
                 added = None
                 if not found and new is not None and imported_at and (ch.created_ms or 0) > imported_at:
