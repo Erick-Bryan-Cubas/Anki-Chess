@@ -36,4 +36,4 @@ Turn chess studies, puzzles, and games into interactive flashcards you can play 
 
 **Em português:** em **AnkiChess → Settings → General**, selecione **Português (Brasil)** em **AnkiChess language** e salve para usar o importador e o gerenciador de modelos em pt-BR.
 
-Based on the original [Anki-Chess 2.0 by TowelSniffer](https://github.com/TowelSniffer/Anki-Chess-2.0).
+Source code, issues and releases: [github.com/Erick-Bryan-Cubas/Anki-Chess](https://github.com/Erick-Bryan-Cubas/Anki-Chess). Based on the original [Anki-Chess 2.0 by TowelSniffer](https://github.com/TowelSniffer/Anki-Chess-2.0).

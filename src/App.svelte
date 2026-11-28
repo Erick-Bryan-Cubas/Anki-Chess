@@ -142,14 +142,19 @@
             <HintButton labelled />
             <SettingsMenu bind:isHelpOpen inToolbar labelled />
           </div>
+          <!-- The attempt's status stays on top, above the comments, while they scroll -->
+          <div id="status-container">
+            {@render preview?.feedback(game)}
+            {#if !preview}<ReviewStatus {game} />{/if}
+          </div>
         </div>
       {/if}
       {#if showFrontComments}
         <PuzzleComments />
       {/if}
-      {@render preview?.feedback(game)}
-      {#if !preview}<ReviewStatus {game} />{/if}
       {#if boardMode === 'Viewer'}
+        {@render preview?.feedback(game)}
+        {#if !preview}<ReviewStatus {game} />{/if}
         <div id="sticky-container">
           <div id="buttons-container">
             <ButtonsContainer />
@@ -209,6 +214,11 @@
         gap: 6px;
         padding: 4px 10px 8px;
       }
+    }
+    #status-container {
+      display: flow-root; // Keeps the status card's margins inside, so no comment shows through them
+      background: var(--surface-primary); // The comment box's, so the card reads as the list's first item
+      &:empty { display: none; }
     }
   }
 

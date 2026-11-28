@@ -62,6 +62,8 @@ cg-container {
   }
 
   cg-board {
+    $move-dest-shade: rgba(0, 0, 0, 0.14);
+
     background-color: var(--board-light);
     background-image: conic-gradient(
       var(--board-dark) 90deg,
@@ -85,12 +87,7 @@ cg-container {
     square {
 
       &.move-dest {
-        background: radial-gradient(
-          rgba(20, 85, 30, 0.5) 22%,
-          #208530 0,
-          rgba(0, 0, 0, 0.3) 0,
-          rgba(0, 0, 0, 0) 0
-        );
+        background: radial-gradient(circle closest-side, $move-dest-shade 32%, transparent 33%);
         pointer-events: auto;
       }
 
@@ -104,7 +101,12 @@ cg-container {
       }
 
       &.oc.move-dest {
-        background: radial-gradient(transparent 0%, transparent 80%, rgba(20, 85, 0, 0.3) 80%);
+        background: radial-gradient(
+          circle closest-side,
+          transparent 84%,
+          $move-dest-shade 85% 99%,
+          transparent 100%
+        );
       }
 
       &.oc.premove-dest {
@@ -112,7 +114,7 @@ cg-container {
       }
 
       &.move-dest:hover {
-        background: rgba(20, 85, 30, 0.3);
+        background: $move-dest-shade;
       }
 
       &.premove-dest:hover {
