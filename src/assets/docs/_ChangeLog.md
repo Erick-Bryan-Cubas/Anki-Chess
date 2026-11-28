@@ -1,5 +1,10 @@
 ## Changelog
 
+### Version 1.7.1 (Fork)
+
+* Legal move destinations use a soft dot that darkens the square, as on Chess.com, so they stay visible on any board theme. Captures show a ring around the piece.
+* The puzzle status ("Solve the position", "Incorrect move", "Solved") sits at the top of the comment box, above the comments, and stays visible while they scroll.
+
 ### Version 1.4.0 (Fork)
 
 * The add-on ships its own AnkiChess template and Stockfish, and updates existing compatible cards on profile open.

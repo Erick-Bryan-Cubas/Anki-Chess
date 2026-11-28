@@ -6,7 +6,12 @@ Turn chess studies, puzzles, and games into interactive flashcards you can play 
 - **Puzzles and games** — Sync your Lichess puzzle history or make training cards from Chess.com and Lichess games. Review opening lines, mistakes, and missed mates.
 - **Interactive cards** — Solve tactics, replay annotated lines, rebuild pawn structures, and analyze positions with Stockfish on the answer side.
 
-## What's new in 1.7.0
+## What's new in 1.7.1
+
+- Legal moves show a **soft dot** that darkens the square, as on Chess.com, so they stay visible on any board theme, including green ones. Captures show a ring around the piece.
+- The **puzzle status** ("Solve the position", "Incorrect move", "Solved") now sits at the top of the comment box and stays visible while the comments scroll.
+
+## New in 1.7.0
 
 - The **AnkiChess** button in Anki's top toolbar opens the importer, template manager, and add-on settings.
 - Save named **import presets** for Studies, Puzzles, and Games. In the template manager, search for options and copy settings between card templates.
