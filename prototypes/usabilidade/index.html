@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AnkiChess · Prévia de usabilidade</title>
+  </head>
+  <body>
+    <div id="review-preview"></div>
+    <script>
+      window.CARD_CONFIG = { modelName: 'AnkiChess', cardName: 'Card 1' };
+      window.USER_CONFIG = {
+        boardSize: 684,
+        boardTheme: 'sepia',
+        pieceTheme: 'alpha',
+        frontText: true,
+        limitErrorsPerCard: true,
+        errorsPerCard: 1,
+        timer: 0,
+        refutation: true,
+        acceptVariations: false,
+        muteAudio: true,
+      };
+    </script>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

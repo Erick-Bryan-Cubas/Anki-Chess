@@ -1,0 +1,31 @@
+<script>
+  window.CARD_CONFIG = {
+    "modelName": "{{Type}}",
+    "cardName": "{{Card}}",
+  };
+  // __USER_CONFIG__
+</script>
+<script src="./_ankiChessFork__VERSION__.js"></script>
+<div id="chessRs-root" data-boardMode="Puzzle"></div>
+
+<div id="anki-pgn" style="display: none;">{{text:PGN}}</div>
+{{#textField}}
+<div id="anki-textField" style="display: none;">{{textField}}</div>
+{{/textField}}
+
+<script>
+  (async () => {
+    const attemptMount = () => {
+      if (window.mountChess) {
+        window.mountChess();
+        // focus to allow autoplaying media
+        document.getElementById('chessRs-root').focus();
+      } else {
+        setTimeout(attemptMount, 20);
+      }
+    };
+    requestAnimationFrame(() => {
+      attemptMount();
+    });
+  })();
+</script>

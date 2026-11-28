@@ -1,0 +1,127 @@
+@use "globals" as *;
+
+/*
+ * Only while an AnkiChess card is shown: AnkiDroid reuses the page, with this CSS in it, for the
+ * cards of other note types. :where() adds no specificity, so a note type's own CSS still wins.
+ */
+:where(:root:has(#chessRs-root)) {
+  margin: 0;
+  color: white;
+
+  img {
+    margin: 0;
+    color: white;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+  }
+
+  * {
+    /*disable the tap/touch highlight that sametimes appears over the board when using a touch screen */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--background-color);
+    margin: 0;
+    font-family: var(--font-ui);
+  }
+
+  hr {
+    border: 0; /* Removes default browser borders */
+    height: 4px; /* Defines the thickness of the rectangle */
+    margin:0;
+    width: 100%;
+    background-color: transparent;
+
+    /* Apply inner shadows for divet look */
+    box-shadow:
+    /* Top Inner Shadow: Creates the 'indented' dark depth */
+    inset 0px 1px 1px rgba(0,0,0,0.6),
+
+    /* Bottom Outer Highlight: Catches the light on the bottom lip */
+    0px 1px 0px rgba(255,255,255,0.8);
+  }
+
+  /* With a pointer, a thin scrollbar shows the moves go on; on touch a swipe finds out */
+  @media (hover: hover) {
+    #commentBox::-webkit-scrollbar {
+      display: block;
+      width: 6px;
+    }
+    #commentBox::-webkit-scrollbar-thumb {
+      background: var(--surface-hover);
+      border-radius: 3px;
+    }
+  }
+}
+
+/*
+ * AnkiDroid 2.25.1+ scales cards with CSS zoom (system font size, Card zoom). The zoom pushes the
+ * viewport-sized board off screen and misplaces Chessground's pieces; the board fits the screen
+ * anyway. Scoped to the card so other note types keep their zoom on the shared reviewer page.
+ */
+:root:has(#chessRs-root),
+:root:has(#chessRs-root) body {
+  zoom: 1 !important;
+}
+
+#chessRs-root {
+  height: 100dvh;
+  width: 100dvw;
+  font-family: var(--font-ui);
+
+  flex-direction: column;
+  @include flex-center;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.box-shadow-top {
+  box-shadow: inset 0px 1px 1px rgba(0,0,0,0.6);
+
+}
+.box-shadow-bottom {
+}
+
+/* Global Clipboard Tooltip Styles */
+.global-tooltip {
+  position: fixed; /* Fixed relative to viewport */
+  z-index: 9999;   /* Top of everything */
+  pointer-events: none; /* Let clicks pass through */
+
+  /* Initial State (Hidden) */
+  opacity: 0;
+  transform: translate(-50%, -100%) scale(0.9); /* Centered X, Slide Up Y */
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+
+  /* Visuals */
+  background-color: var(--interactive-button-hover, #4caf50);
+  color: white;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  white-space: nowrap;
+
+  /* Optional: Little triangle arrow pointing down */
+  &::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: var(--interactive-button-hover, #4caf50);
+  }
+
+  /* Active State */
+  &.visible {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1); /* Final position */
+  }
+}
