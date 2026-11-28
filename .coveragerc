@@ -1,0 +1,3 @@
+[run]
+# python-chess is vendored as is (addon/lichess_study_importer/vendor): not the add-on's code
+omit = */vendor/*

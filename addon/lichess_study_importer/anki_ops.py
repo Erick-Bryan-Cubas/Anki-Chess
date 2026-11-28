@@ -351,6 +351,11 @@ def card_status(col, card, strip_anno: bool, nids: list[int] | None = None) -> t
     return "same", nids
 
 
+def card_statuses(col, cards, strip_anno: bool) -> list[tuple[str, list[int]]]:
+    """card_status of each card of a list (the importer's rows)."""
+    return [card_status(col, card, strip_anno) for card in cards]
+
+
 def removed_chapter_notes(col, study_id: str, chapter_ids: set[str]) -> list[int]:
     """Notes of a study whose chapter is no longer in it."""
     removed = []

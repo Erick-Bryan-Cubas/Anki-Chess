@@ -40,6 +40,7 @@ pnpm-debug.log*
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
 
 # Files Anki writes into the add-on folder during development
 addon/lichess_study_importer/meta.json
