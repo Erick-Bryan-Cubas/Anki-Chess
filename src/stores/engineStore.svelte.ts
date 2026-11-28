@@ -26,10 +26,29 @@ export interface AnalysisLine {
 }
 
 // --- Global Worker Cache ---
-// This persists across EngineStore instantiations within the same webview
-let stockfishWorker: Worker | null = null;
-let initPromise: Promise<void> | null = null;
-let workerReady = false;
+// One Stockfish for the whole review session. Anki desktop keeps its webview between cards
+// and runs the card's script again on each side of each card: a worker kept in this
+// module was left behind, still running, by every card that analysed, and the next card
+// booted another one. The page keeps it instead (one per Stockfish build).
+interface EngineCache {
+  worker: Worker | null;
+  initPromise: Promise<void> | null;
+  ready: boolean;
+}
+const engineCaches: Record<string, EngineCache> = ((globalThis as any).__ankiChessEngines ??= {});
+const engine: EngineCache = (engineCaches[stockfishWorkerUrl] ??= {
+  worker: null,
+  initPromise: null,
+  ready: false,
+});
+
+// A crash while no card listens: the next card boots a new Stockfish
+function forgetCrashedWorker() {
+  engine.worker?.terminate();
+  engine.worker = null;
+  engine.initPromise = null;
+  engine.ready = false;
+}
 
 export class EngineStore {
   /*
@@ -203,7 +222,7 @@ export class EngineStore {
   ): Promise<string> {
     this.#aiRequestPending = true;
 
-    if (!stockfishWorker || this.loading) {
+    if (!engine.worker || this.loading) {
       await this.#initWorker();
     }
     await this.#stopAndWait(); // Ensure previous analysis is dead
@@ -240,7 +259,7 @@ export class EngineStore {
   }
 
   async analyze(fen: string) {
-    if (!this.enabled || !stockfishWorker || this.loading || this.#aiRequestPending) return;
+    if (!this.enabled || !engine.worker || this.loading || this.#aiRequestPending) return;
 
     // If we are already thinking about this exact FEN, do nothing
     if (this.isThinking && this.#currentFen === fen && !this.#pendingFen) return;
@@ -287,8 +306,8 @@ export class EngineStore {
     this.#aiRequestPending = false;
     this.#aiMoveResolver = null;
 
-    if (this.isThinking && stockfishWorker) {
-      stockfishWorker.postMessage('stop');
+    if (this.isThinking && engine.worker) {
+      engine.worker.postMessage('stop');
       // DO NOT manually unlock here. We let the 'bestmove' message
       // hit _handleEngineMessage, which will call _parseBestMove and unlock.
     } else {
@@ -302,10 +321,22 @@ export class EngineStore {
     this.stopAndClear();
     if (this.#updateTimeout) clearTimeout(this.#updateTimeout);
 
-    // Detach this instance's message listener from the global worker
-    if (stockfishWorker) {
-      stockfishWorker.onmessage = null;
+    // Detach this instance's listeners from the global worker, so the worker doesn't keep
+    // this card (and its game) in memory once the card is gone
+    if (engine.worker) {
+      engine.worker.onmessage = null;
+      engine.worker.onerror = forgetCrashedWorker;
     }
+  }
+
+  // The worker's messages and crashes go to this card
+  #attachWorker() {
+    if (!engine.worker) return;
+    engine.worker.onmessage = (event) => this.#handleEngineMessage(event);
+    engine.worker.onerror = (err) => {
+      console.error('Stockfish Worker Crashed:', err);
+      this.#handleEngineCrash();
+    };
   }
 
   // --- Private ---
@@ -325,7 +356,7 @@ export class EngineStore {
 
   async #stopAndWait() {
     if (this.isThinking) {
-      stockfishWorker?.postMessage('stop');
+      engine.worker?.postMessage('stop');
       await this.#idlePromise; // Wait until _parseBestMove unlocks it
     }
   }
@@ -346,23 +377,23 @@ export class EngineStore {
     this.#lockEngine();
 
     // Configure Engine for "Human" play.
-    stockfishWorker?.postMessage(`setoption name MultiPV value 1`);
-    stockfishWorker?.postMessage(`setoption name UCI_LimitStrength value true`);
-    stockfishWorker?.postMessage(`setoption name UCI_Elo value ${clampedElo}`);
+    engine.worker?.postMessage(`setoption name MultiPV value 1`);
+    engine.worker?.postMessage(`setoption name UCI_LimitStrength value true`);
+    engine.worker?.postMessage(`setoption name UCI_Elo value ${clampedElo}`);
 
     // Start Search
-    stockfishWorker?.postMessage(`position fen ${fen}`);
-    stockfishWorker?.postMessage(`go movetime ${moveTime}`);
+    engine.worker?.postMessage(`position fen ${fen}`);
+    engine.worker?.postMessage(`go movetime ${moveTime}`);
   }
 
   #resetEngineStrength() {
     // IMPORTANT: Turn off limits so normal analysis is accurate again
-    stockfishWorker?.postMessage(`setoption name UCI_LimitStrength value false`);
-    stockfishWorker?.postMessage(`setoption name MultiPV value ${this.multipv}`);
+    engine.worker?.postMessage(`setoption name UCI_LimitStrength value false`);
+    engine.worker?.postMessage(`setoption name MultiPV value ${this.multipv}`);
   }
 
   #processPending() {
-    if (!stockfishWorker) {
+    if (!engine.worker) {
       return;
     }
 
@@ -391,10 +422,12 @@ export class EngineStore {
     this.isThinking = true;
     this.#lockEngine();
 
-    // Send commands
-    stockfishWorker.postMessage(`position fen ${fen}`);
-    stockfishWorker.postMessage(`setoption name MultiPV value ${this.multipv}`);
-    stockfishWorker.postMessage(`go movetime ${this.analysisThinkingTime * 1000}`);
+    // Send commands. Full strength: the worker is the session's, and a card left while
+    // Stockfish was choosing its move (playing against it) left it limited
+    engine.worker.postMessage(`setoption name UCI_LimitStrength value false`);
+    engine.worker.postMessage(`position fen ${fen}`);
+    engine.worker.postMessage(`setoption name MultiPV value ${this.multipv}`);
+    engine.worker.postMessage(`go movetime ${this.analysisThinkingTime * 1000}`);
   }
 
   #delay(ms: number) {
@@ -403,22 +436,20 @@ export class EngineStore {
 
   async #initWorker(fen?: string): Promise<void> {
     // STATE 1: Worker is already fully loaded and ready
-    if (stockfishWorker && initPromise) {
-      stockfishWorker.onmessage = (event) => this.#handleEngineMessage(event);
+    if (engine.worker && engine.initPromise) {
+      this.#attachWorker();
       this.loading = false;
       if (fen) this.analyze(fen);
       return;
     }
 
     // STATE 2: Worker is currently loading from a previous card
-    if (initPromise && !workerReady) {
+    if (engine.initPromise && !engine.ready) {
       this.loading = true;
       try {
-        await initPromise; // Wait for Card A's boot to finish
+        await engine.initPromise; // Wait for Card A's boot to finish
         // Now that it's ready, hijack the listener for Card B
-        if (stockfishWorker) {
-          stockfishWorker.onmessage = (event) => this.#handleEngineMessage(event);
-        }
+        this.#attachWorker();
         this.loading = false;
         if (fen) this.analyze(fen);
       } catch (err) {
@@ -429,28 +460,28 @@ export class EngineStore {
     }
 
     // STATE 3: Fresh Boot
-    initPromise = new Promise((resolve, reject) => {
+    engine.initPromise = new Promise((resolve, reject) => {
       try {
         this.loading = true; // Set loading state immediately
-        workerReady = false;
+        engine.ready = false;
 
-        if (!stockfishWorker) {
+        if (!engine.worker) {
           perfMark('engine-boot');
-          stockfishWorker = new Worker(stockfishWorkerUrl);
+          engine.worker = new Worker(stockfishWorkerUrl);
         }
 
         // Handle both initialization errors and runtime crashes
-        stockfishWorker.onerror = (err) => {
+        engine.worker.onerror = (err) => {
           console.error('Stockfish Worker Crashed:', err);
           this.#handleEngineCrash(); // Trigger recovery
 
           // If we are still in the init phase, reject the promise
-          if (initPromise) {
-            initPromise = null;
+          if (engine.initPromise) {
+            engine.initPromise = null;
             reject(new Error('Worker failed: ' + err.message));
           }
         };
-        stockfishWorker.onmessage = (e) => {
+        engine.worker.onmessage = (e) => {
           const msg = e.data;
 
           // Catch specific "unreachable" or WASM errors sent via message if any
@@ -462,36 +493,36 @@ export class EngineStore {
             return;
           }
 
-          if (msg === 'uciok') stockfishWorker?.postMessage('isready');
+          if (msg === 'uciok') engine.worker?.postMessage('isready');
           else if (msg === 'readyok') {
             // Initial load finished
             perfMark('engine-ready');
             // Re-bind the message handler to the CURRENT EngineStore instance
-            stockfishWorker!.onmessage = (event) => this.#handleEngineMessage(event);
-            workerReady = true;
+            engine.worker!.onmessage = (event) => this.#handleEngineMessage(event);
+            engine.ready = true;
             this.loading = false;
             if (fen) this.analyze(fen);
             resolve();
           }
         };
-        stockfishWorker.postMessage('uci');
+        engine.worker.postMessage('uci');
       } catch (e) {
-        initPromise = null;
+        engine.initPromise = null;
         reject(e);
       }
     });
-    return initPromise;
+    return engine.initPromise;
   }
 
   #handleEngineCrash() {
     // Kill the zombie worker
-    if (stockfishWorker) {
-      stockfishWorker.terminate();
-      stockfishWorker = null;
+    if (engine.worker) {
+      engine.worker.terminate();
+      engine.worker = null;
     }
 
     // Reset internal flags so the store knows it's no longer running
-    initPromise = null;
+    engine.initPromise = null;
     this.isThinking = false;
     this.#unlockEngine(); // Release any promises waiting on _idlePromise
 

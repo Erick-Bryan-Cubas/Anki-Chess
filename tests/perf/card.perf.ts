@@ -189,4 +189,11 @@ test(`a review session of ${SESSION_CARDS} cards (desktop)`, async ({ page }) =>
     perCard,
   });
 
+  // The cards shown before leave nothing behind (in 1.7.1, 40 cards left 4 000 listeners,
+  // 190 000 DOM nodes, 180 MB and 8 Stockfish workers)
+  const [start, end] = [samples[0], samples[samples.length - 1]];
+  expect(end.workers, 'one Stockfish for the session').toBeLessThanOrEqual(1);
+  expect(end.listeners - start.listeners, 'listeners left by the cards before').toBeLessThan(50);
+  expect(end.nodes, 'DOM nodes kept by the cards before').toBeLessThan(start.nodes * 2);
+  expect(end.heapMB - start.heapMB, 'memory kept by the cards before (MB)').toBeLessThan(20);
 });
