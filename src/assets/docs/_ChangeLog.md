@@ -1,5 +1,9 @@
 ## Changelog
 
+### Version 1.7.4 (Fork)
+
+* The import dialog uses a clearer dropdown chevron for its source menus.
+
 ### Version 1.7.3 (Fork)
 
 * The import dialog has consistent source menus, a search for imported studies, and a board preview for cards generated from games.

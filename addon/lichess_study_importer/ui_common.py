@@ -26,6 +26,7 @@ from aqt.qt import (
     QMenu,
     QPainter,
     QPalette,
+    QPen,
     QPixmap,
     QPlainTextEdit,
     QPointF,
@@ -356,9 +357,25 @@ class SortKeyItem(QTableWidgetItem):
 # --- Dialogs and widgets ---
 
 
+class _MenuButton(QToolButton):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        # Keep the chevron aligned with the right padding, independent of the label's font.
+        x, y = self.width() - 16, self.height() / 2
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(self.palette().color(QPalette.ColorRole.ButtonText), 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        points = [QPointF(x - 3.5, y - 1.75), QPointF(x, y + 1.75), QPointF(x + 3.5, y - 1.75)]
+        painter.drawPolyline(QPolygonF(points))
+        painter.end()
+
+
 def menu_button(label: str) -> QToolButton:
-    button = QToolButton()
-    button.setText(f"{label}  ▾")
+    button = _MenuButton()
+    button.setText(label)
     button.setAccessibleName(label)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -370,7 +387,7 @@ def menu_button(label: str) -> QToolButton:
             background: palette(button);
             border: 1px solid palette(mid);
             border-radius: 6px;
-            padding: 0 11px;
+            padding: 0 28px 0 11px;
             font-weight: 600;
         }
         QToolButton:hover { background: palette(alternate-base); }
