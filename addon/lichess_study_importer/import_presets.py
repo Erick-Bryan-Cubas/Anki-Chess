@@ -20,7 +20,7 @@ class PresetPage(Protocol):
 
 
 class ImportPresetButton(QPushButton):
-    def __init__(self, parent: QWidget, current_page: Callable[[], tuple[str, PresetPage]]):
+    def __init__(self, parent: QWidget, current_page: Callable[[], tuple[str, str, PresetPage]]):
         super().__init__(tr("presets.title"), parent)
         self.setObjectName("ankiChessImportPresets")
         self.setAutoDefault(False)
@@ -40,11 +40,12 @@ class ImportPresetButton(QPushButton):
         mw.pm.save()
 
     def populate_menu(self):
-        section, page = self.current_page()
+        section, title, page = self.current_page()
         entries = self.presets(section)
         menu = self.preset_menu
         menu.clear()
         self.remove_menu.clear()
+        menu.addSection(tr("presets.for_tab", tab=title))
         menu.addAction(tr("presets.save"), lambda: self.save_current(section, page))
         menu.addSeparator()
         if not entries:

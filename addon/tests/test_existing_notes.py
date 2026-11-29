@@ -118,3 +118,16 @@ def test_statuses_of_cards_as_one_by_one(anki_ops, col, monkeypatch):
     together = anki_ops.card_statuses(col, cards, True)
     assert [s for s, _ in together] == [s for s, _ in one_by_one] == ["changed", "changed", "new"]
     assert [sorted(n) for _, n in together] == [sorted(n) for _, n in one_by_one]
+
+
+def test_imported_study_title_decodes_pgn_and_html_escapes(anki_ops, col):
+    from lsi.pgn_field import pgn_to_field
+    from lsi.pgn_split import escape_tag_value
+
+    title = '"Lances inocentes" & plano \\ defesa'
+    note = col.new_note(col.models.by_name("AnkiChess"))
+    note["PGN"] = pgn_to_field(f'[StudyName "{escape_tag_value(title)}"]\n\n1. e4 *')
+    note.add_tag("lichess::study::AbCdEfGh")
+    col.add_note(note, col.decks.id("Default"))
+
+    assert anki_ops.imported_studies(col) == [("AbCdEfGh", title, 1)]

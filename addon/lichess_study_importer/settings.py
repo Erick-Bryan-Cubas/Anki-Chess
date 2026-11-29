@@ -21,7 +21,7 @@ from aqt.qt import (
 from . import anki_ops, decks
 from .i18n import resolve_language, tr
 from .token_panel import TokenPanel
-from .ui_common import apply_language, get_config, style_primary, write_config
+from .ui_common import apply_language, get_config, style_primary, update_config
 
 
 class SettingsDialog(QDialog):
@@ -155,11 +155,9 @@ class SettingsDialog(QDialog):
     def save_preferences(self):
         from . import on_config_updated
 
-        config = get_config()
-        config.update({
+        config = update_config({
             key: value for key, value in self.preferences().items() if value != self.initial[key]
         })
-        write_config(config)
         on_config_updated(config)
         self.accept()
 

@@ -55,9 +55,6 @@ TOKEN_URL = (
     "https://lichess.org/account/oauth/token/create"
     "?scopes[]=study:read&scopes[]=puzzle:read&description=AnkiChess%20importer"
 )
-TOKEN_KEYS = ("lichess_token", "lichess_token_user")
-# Where the puzzle sync is (puzzle_sync.py), saved by the sync alone
-SYNC_STATE_KEYS = ("puzzle_sync_since", "puzzle_sync_at", "puzzle_sync_layout")
 # Status colours, readable on light and dark themes
 STATUS_COLORS = {
     "new": ("#2e7d32", "#81c784"),
@@ -69,12 +66,12 @@ def get_config() -> dict:
     return mw.addonManager.getConfig(__name__) or {}
 
 
-def write_config(config: dict) -> None:
-    # The token is saved by its dialog alone (save_token), and the puzzle sync's state by
-    # the sync (save_sync_state): a page's older copy of the config keeps the ones saved now
-    current = get_config()
-    config.update({key: current[key] for key in (*TOKEN_KEYS, *SYNC_STATE_KEYS, "board_themes") if key in current})
+def update_config(changes: dict) -> dict:
+    """Merge the settings changed by one action into the current add-on config."""
+    config = get_config()
+    config.update(changes)
     mw.addonManager.writeConfig(__name__, config)
+    return config
 
 
 def save_sync_state(since: int, at: int, layout: int) -> None:
@@ -82,9 +79,7 @@ def save_sync_state(since: int, at: int, layout: int) -> None:
     Where the next puzzle sync starts (ms), when this one ran (ms), and the deck and tag
     layout of the puzzles it left in place (puzzle_sync.PUZZLE_LAYOUT).
     """
-    config = get_config()
-    config.update(puzzle_sync_since=since, puzzle_sync_at=at, puzzle_sync_layout=layout)
-    mw.addonManager.writeConfig(__name__, config)
+    update_config(dict(puzzle_sync_since=since, puzzle_sync_at=at, puzzle_sync_layout=layout))
 
 
 def lichess_token() -> str:
@@ -93,9 +88,7 @@ def lichess_token() -> str:
 
 
 def save_token(token: str, user: str) -> None:
-    config = get_config()
-    config.update(lichess_token=token.strip(), lichess_token_user=user)
-    mw.addonManager.writeConfig(__name__, config)
+    update_config(dict(lichess_token=token.strip(), lichess_token_user=user))
 
 
 def lichess_waiter(show: Callable[[str], None], cancelled: Callable[[], bool] = lambda: False) -> Wait:
@@ -202,6 +195,7 @@ def style_primary(button: QPushButton):
         f"#ankiChessPrimary {{ background: {fill.name()}; color: {text.name()};"
         f" border: 1px solid {fill.darker(120).name()}; border-radius: 5px; padding: 4px 16px; font-weight: 600; }}"
         f" #ankiChessPrimary:hover {{ background: {fill.lighter(112).name()}; }}"
+        f" #ankiChessPrimary:focus {{ border-color: {text.name()}; }}"
         f" #ankiChessPrimary:pressed {{ background: {fill.darker(112).name()}; }}"
         f" #ankiChessPrimary:disabled {{ background: transparent; color: {muted.name()};"
         " border: 1px solid rgba(127, 127, 127, 0.45); }"
@@ -323,6 +317,10 @@ def nav_icon(kind: str, color: QColor, size: int = 16) -> QIcon:
 class StatusLabel(QLabel):
     """A status line that takes no room while it has nothing to say."""
 
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self.setText(text)
+
     def setText(self, text: str) -> None:
         super().setText(text)
         self.setVisible(bool(text))
@@ -356,6 +354,43 @@ class SortKeyItem(QTableWidgetItem):
 
 
 # --- Dialogs and widgets ---
+
+
+def menu_button(label: str) -> QToolButton:
+    button = QToolButton()
+    button.setText(f"{label}  ▾")
+    button.setAccessibleName(label)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    button.setMinimumHeight(30)
+    button.setStyleSheet("""
+        QToolButton {
+            color: palette(button-text);
+            background: palette(button);
+            border: 1px solid palette(mid);
+            border-radius: 6px;
+            padding: 0 11px;
+            font-weight: 600;
+        }
+        QToolButton:hover { background: palette(alternate-base); }
+        QToolButton:hover, QToolButton:focus { border-color: palette(highlight); }
+        QToolButton:pressed { background: palette(mid); }
+        QToolButton::menu-indicator { image: none; width: 0; }
+    """)
+    button.setMenu(QMenu(button))
+    return button
+
+
+def source_row(field: QWidget, *buttons: QWidget) -> QHBoxLayout:
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    for control in (field, *buttons):
+        control.setMinimumHeight(30)
+        if isinstance(control, QPushButton):
+            control.setAutoDefault(False)
+        row.addWidget(control, 1 if control is field else 0)
+    return row
 
 
 class PasteDialog(QDialog):

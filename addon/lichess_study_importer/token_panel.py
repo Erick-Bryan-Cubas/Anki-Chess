@@ -57,6 +57,8 @@ class TokenPanel(QGroupBox):
     already shows the connected account in its overview, so it hides the editor on save.
     """
 
+    dismissed = pyqtSignal()
+
     def __init__(self, parent=None, *, standalone: bool = False):
         super().__init__(tr("token.settings_title" if standalone else "token.section"), parent)
         self.standalone = standalone
@@ -114,7 +116,7 @@ class TokenPanel(QGroupBox):
         self.save_btn = QPushButton(self.save_label())
         self.save_btn.clicked.connect(self.on_save)
         self.cancel_btn = QPushButton(tr("button.cancel"))
-        self.cancel_btn.clicked.connect(lambda: self.show_editor(False))
+        self.cancel_btn.clicked.connect(self.dismiss)
         create = QPushButton(tr("token.create"))
         create.setToolTip(tr("token.create_tip"))
         create.clicked.connect(lambda: openLink(TOKEN_URL))
@@ -163,15 +165,17 @@ class TokenPanel(QGroupBox):
                 user = get_config().get("lichess_token_user", "")
                 self.saved_label.setText(tr("token.status_user", user=user) if user else tr("token.status_saved"))
             self.reason.hide()
-        self.show_editor(not token)
+        self.show_editor(self.standalone and not token)
 
     def show_editor(self, on: bool):
         has_token = bool(lichess_token())
+        if not on:
+            self.reason.hide()
         if self.saved_row is not None:
             self.saved_row.setVisible(has_token and not on)
         self.setVisible(self.standalone or on)
         self.editor.setVisible(on)
-        self.cancel_btn.setVisible(has_token)  # back to the saved one
+        self.cancel_btn.setVisible(not self.standalone or has_token)
         self.show_token.setChecked(False)
         self.edit.clear()
         self.on_edited("")
@@ -185,6 +189,10 @@ class TokenPanel(QGroupBox):
     def start_editing(self):
         self.show_editor(True)
         self.edit.setFocus()
+
+    def dismiss(self):
+        self.show_editor(False)
+        self.dismissed.emit()
 
     def set_status(self, text: str):
         self.status.setText(text)

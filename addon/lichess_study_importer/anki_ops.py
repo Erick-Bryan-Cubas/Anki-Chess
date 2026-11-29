@@ -28,7 +28,7 @@ from .pgn_field import (
     show_line_breaks,
     space_line_breaks,
 )
-from .pgn_split import CHAPTER_URL_RE, ID_TAG, MODE_FLIPPED, MODE_PUZZLE, MODE_STUDY, Chapter
+from .pgn_split import CHAPTER_URL_RE, ID_TAG, MODE_FLIPPED, MODE_PUZZLE, MODE_STUDY, Chapter, unescape_tag_value
 from .puzzles import KEY_PREFIX, imported_ids
 from .structures import stored_side
 
@@ -600,6 +600,6 @@ def imported_studies(col) -> list[tuple[str, str, int]]:
             if study_id not in names:
                 m = STUDY_NAME_RE.search(flds.split("\x1f", 1)[0])
                 if m:
-                    names[study_id] = html.unescape(m.group(1))
+                    names[study_id] = unescape_tag_value(html.unescape(m.group(1)))
     studies = [(i, names.get(i, i), n) for i, n in counts.items()]
     return sorted(studies, key=lambda s: s[1].lower())

@@ -1,5 +1,11 @@
 ## Changelog
 
+### Version 1.7.3 (Fork)
+
+* The import dialog has consistent source menus, a search for imported studies, and a board preview for cards generated from games.
+* Game cards can be imported only with the analysis options that generated them. Puzzle selections survive sync, and the import summary counts checked puzzles hidden by a filter.
+* Installing the AnkiChess note type keeps the sources and selections already loaded in the dialog.
+
 ### Version 1.7.2 (Fork)
 
 * Reviews stay fast from the first card to the last. Each card now cleans up the one shown before it, which kept its keys, timers, board and analysis running in the background: over a long review, memory use stays flat and the arrow keys respond as on the first card.

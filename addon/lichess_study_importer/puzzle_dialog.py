@@ -1,8 +1,8 @@
 """
 Puzzles tab of the import window, from what you see first to what you do least:
 
-- The Lichess token, only while there is none (or while changing it): your puzzle
-  activity needs it; puzzle links don't.
+- Puzzle links and history. The Lichess token editor opens when a command needs
+  it or the user chooses to edit it.
 - Overview: your Lichess puzzles in Anki (all, failed, solved), the last sync and the
   account, with Sync now (see puzzle_sync.py), Themes and training
   (puzzle_themes_dialog.py) and a menu with the token and "Remove solved puzzles".
@@ -27,6 +27,7 @@ from aqt import mw
 from aqt.operations import CollectionOp, QueryOp
 from aqt.operations.note import remove_notes
 from aqt.qt import (
+    QBoxLayout,
     QCheckBox,
     QComboBox,
     QFrame,
@@ -36,10 +37,10 @@ from aqt.qt import (
     QKeySequence,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QShortcut,
     QSignalBlocker,
+    QSize,
     QSpinBox,
     QSplitter,
     QStackedWidget,
@@ -72,6 +73,7 @@ from .ui_common import (
     error_text,
     get_config,
     lichess_token,
+    menu_button,
     muted_label,
     paint_status,
     plan_text,
@@ -79,9 +81,10 @@ from .ui_common import (
     restore_columns,
     result_color,
     save_columns,
+    source_row,
     style_card,
     style_primary,
-    write_config,
+    update_config,
 )
 
 COL_CHECK, COL_PUZZLE, COL_DATE, COL_RATING, COL_RESULT, COL_STATUS, COL_DECK, COL_THEMES = range(8)
@@ -124,6 +127,37 @@ def activity_cards(entries: list[dict]) -> tuple[list[PuzzleCard], int]:
     return cards, unreadable
 
 
+class PuzzleSources(QWidget):
+    """Keep the two independent sources on one row while both inputs fit."""
+
+    def __init__(self, links: QWidget, history: QWidget):
+        super().__init__()
+        self.links, self.history = links, history
+        self.rows = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(8)
+        self.rows.addWidget(links, 1)
+        self.rows.addWidget(history)
+
+    def minimumSizeHint(self):
+        links, history = self.links.minimumSizeHint(), self.history.minimumSizeHint()
+        height = max(links.height(), history.height())
+        if self.rows.direction() == QBoxLayout.Direction.TopToBottom:
+            height = links.height() + self.rows.spacing() + history.height()
+        return QSize(max(links.width(), history.width()), height)
+
+    def resizeEvent(self, event):
+        needed = self.links.minimumSizeHint().width() + self.rows.spacing() + self.history.minimumSizeHint().width()
+        direction = (
+            QBoxLayout.Direction.LeftToRight
+            if event.size().width() >= needed else QBoxLayout.Direction.TopToBottom
+        )
+        if direction != self.rows.direction():
+            self.rows.setDirection(direction)
+            self.updateGeometry()
+        super().resizeEvent(event)
+
+
 class PuzzleImportPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -142,6 +176,7 @@ class PuzzleImportPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
         self.token_panel = TokenPanel(self)
+        layout.addWidget(self.sources_section())
         layout.addWidget(self.token_panel)
         layout.addWidget(self.overview())
         layout.addWidget(self.settings_section())
@@ -152,6 +187,10 @@ class PuzzleImportPage(QWidget):
         token_events.changed.connect(self.update_sync_status)
         puzzle_sync.add_listener(self.after_sync)
 
+    def set_base(self, base):
+        self.base = base
+        self.update_plan()
+
     # --- Sections ---
 
     def option_check(self, key: str, tip: str, config_key: str, default: bool) -> QCheckBox:
@@ -159,7 +198,7 @@ class PuzzleImportPage(QWidget):
         check = QCheckBox(tr(key))
         check.setToolTip(tr(tip))
         check.setChecked(bool(self.config.get(config_key, default)))
-        check.toggled.connect(lambda _: self.save_options())
+        check.toggled.connect(lambda _: self.save_options(config_key))
         return check
 
     def overview(self) -> QFrame:
@@ -187,6 +226,7 @@ class PuzzleImportPage(QWidget):
             chips.addWidget(chip)
         chips.addStretch(1)
         self.sync_status = muted_label("")
+        self.sync_status.setWordWrap(True)
         text.addWidget(title)
         text.addLayout(chips)
         text.addWidget(self.sync_status)
@@ -202,9 +242,8 @@ class PuzzleImportPage(QWidget):
         style_primary(self.sync_btn)
 
         # Seldom used, and one of them deletes notes: out of the way, in a menu
-        more = QPushButton(tr("puzzle.more"))
-        more.setAutoDefault(False)
-        menu = QMenu(more)
+        more = menu_button(tr("puzzle.more"))
+        menu = more.menu()
         menu.setToolTipsVisible(True)
         self.token_action = menu.addAction(tr("puzzle.menu_change_token"), self.on_change_token)
         self.remove_token_action = menu.addAction(tr("puzzle.menu_remove_token"), self.on_remove_token)
@@ -212,7 +251,6 @@ class PuzzleImportPage(QWidget):
         remove = menu.addAction(tr("puzzle.remove_solved"), self.on_remove_solved)
         remove.setToolTip(tr("puzzle.remove_solved_tip"))
         menu.aboutToShow.connect(self.update_menu)
-        more.setMenu(menu)
 
         for widget in (btn_themes, self.sync_btn, more):
             row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -230,7 +268,7 @@ class PuzzleImportPage(QWidget):
         self.sync_mode.addItem(tr("puzzle.sync_all"), False)
         self.sync_mode.setCurrentIndex(1 if self.config.get("puzzle_sync_solved", False) else 0)
         self.sync_mode.setToolTip(tr("puzzle.sync_mode_tip"))
-        self.sync_mode.currentIndexChanged.connect(lambda _: self.save_options())
+        self.sync_mode.currentIndexChanged.connect(lambda _: self.save_options("puzzle_sync_solved"))
         self.sync_on_open = self.option_check(
             "puzzle.sync_on_open", "puzzle.sync_on_open_tip", "puzzle_sync_on_open", True
         )
@@ -239,21 +277,17 @@ class PuzzleImportPage(QWidget):
             "puzzle.sync_button_check", "puzzle.sync_button_tip", "puzzle_sync_button", True
         )
         sync = QHBoxLayout()
-        sync.addWidget(self.sync_mode)
-        sync.addSpacing(16)
-        sync.addWidget(muted_label(tr("puzzle.automatically")))
-        sync.addSpacing(6)
         for check in (self.sync_on_open, self.sync_hourly, self.sync_button):
             sync.addWidget(check)
         sync.addStretch(1)
 
         self.deck_edit = QLineEdit(self.config.get("puzzle_deck") or self.default_deck)
         self.deck_edit.setToolTip(tr("puzzle.deck_tip"))
-        self.deck_edit.editingFinished.connect(self.save_options)
+        self.deck_edit.editingFinished.connect(lambda: self.save_options("puzzle_deck"))
         self.fetch_games = QCheckBox(tr("puzzle.fetch_games"))
         self.fetch_games.setToolTip(tr("puzzle.fetch_games_tip"))
         self.fetch_games.setChecked(bool(self.config.get("puzzle_fetch_games", True)))
-        self.fetch_games.toggled.connect(lambda _: (self.update_plan(), self.save_options()))
+        self.fetch_games.toggled.connect(lambda _: (self.update_plan(), self.save_options("puzzle_fetch_games")))
         deck = QHBoxLayout()
         deck.addWidget(self.deck_edit, 1)
         deck.addSpacing(8)
@@ -262,20 +296,22 @@ class PuzzleImportPage(QWidget):
         hint.setWordWrap(True)
 
         grid.addWidget(QLabel(tr("puzzle.sync_import")), 0, 0)
-        grid.addLayout(sync, 0, 1)
-        grid.addWidget(QLabel(tr("puzzle.deck_label")), 1, 0)
-        grid.addLayout(deck, 1, 1)
-        grid.addWidget(hint, 2, 1)
+        grid.addWidget(self.sync_mode, 0, 1, Qt.AlignmentFlag.AlignLeft)
+        grid.addWidget(QLabel(tr("puzzle.automatically")), 1, 0)
+        grid.addLayout(sync, 1, 1)
+        grid.addWidget(QLabel(tr("puzzle.deck_label")), 2, 0)
+        grid.addLayout(deck, 2, 1)
+        grid.addWidget(hint, 3, 1)
         return box
 
-    def history_section(self) -> QGroupBox:
-        box = QGroupBox(tr("puzzle.section_history"))
-        rows = QVBoxLayout(box)
-        rows.setSpacing(8)
-
-        # Your activity (with the token above), or puzzle links
-        source = QHBoxLayout()
+    def sources_section(self) -> QGroupBox:
+        box = QGroupBox(tr("puzzle.section_sources"))
+        box_layout = QVBoxLayout(box)
+        history = QWidget()
+        history_row = QHBoxLayout(history)
+        history_row.setContentsMargins(0, 0, 0, 0)
         self.max_spin = QSpinBox()
+        self.max_spin.setAccessibleName(tr("puzzle.history_limit"))
         self.max_spin.setRange(1, MAX_LATEST)
         self.max_spin.setValue(int(self.config.get("puzzle_max", 50)))
         self.all_check = QCheckBox(tr("puzzle.all"))
@@ -284,30 +320,38 @@ class PuzzleImportPage(QWidget):
         self.all_check.setChecked(bool(self.config.get("puzzle_all", False)))
         self.max_spin.setEnabled(not self.all_check.isChecked())
         btn_activity = QPushButton(tr("puzzle.load_activity"))
+        btn_activity.setAutoDefault(False)
         btn_activity.setToolTip(tr("puzzle.token_tip"))
         btn_activity.clicked.connect(self.on_load_activity)
         btn_reload = QToolButton()
         btn_reload.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
         btn_reload.setToolTip(tr("puzzle.reload_tip"))
+        btn_reload.setAccessibleName(tr("puzzle.reload_label"))
         btn_reload.clicked.connect(self.on_reload)
         self.links_edit = QLineEdit()
         self.links_edit.setPlaceholderText(tr("puzzle.links_placeholder"))
+        self.links_edit.setAccessibleName(tr("puzzle.links_label"))
+        self.links_edit.setMinimumWidth(155)
         self.links_edit.setClearButtonEnabled(True)
         self.links_edit.returnPressed.connect(self.on_load_links)
-        btn_links = QPushButton(tr("source.load_url"))
+        btn_links = QPushButton(tr("puzzle.load_links"))
         btn_links.clicked.connect(self.on_load_links)
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.VLine)
-        line.setFrameShadow(QFrame.Shadow.Sunken)
+        links = QWidget()
+        links_row = source_row(self.links_edit, btn_links)
+        links_row.setContentsMargins(0, 0, 0, 0)
+        links.setLayout(links_row)
+        for control in (self.max_spin, btn_activity, btn_reload):
+            control.setMinimumHeight(30)
         for widget in (QLabel(tr("puzzle.last")), self.max_spin, self.all_check, btn_activity, btn_reload):
-            source.addWidget(widget)
-        source.addSpacing(8)
-        source.addWidget(line)
-        source.addSpacing(8)
-        source.addWidget(muted_label(tr("puzzle.or_links")))
-        source.addWidget(self.links_edit, 1)
-        source.addWidget(btn_links)
-        rows.addLayout(source)
+            history_row.addWidget(widget)
+        history_row.addStretch(1)
+        box_layout.addWidget(PuzzleSources(links, history))
+        return box
+
+    def history_section(self) -> QGroupBox:
+        box = QGroupBox(tr("puzzle.section_history"))
+        rows = QVBoxLayout(box)
+        rows.setSpacing(8)
 
         # Only while there is something to say: what was loaded or imported
         self.summary = StatusLabel("")
@@ -401,9 +445,11 @@ class PuzzleImportPage(QWidget):
 
         bottom = QHBoxLayout()
         self.update_existing = QCheckBox(tr("form.update_existing"))
-        self.update_existing.setChecked(bool(self.config.get("update_existing", False)))
+        self.update_existing.setToolTip(tr("form.update_existing_tip"))
+        self.update_existing.setChecked(bool(self.config.get("puzzle_update_existing", self.config.get("update_existing"))))
         self.update_existing.toggled.connect(lambda _: self.update_plan())
         self.plan_label = muted_label("")
+        self.plan_label.setWordWrap(True)
         self.import_btn = QPushButton(tr("button.import"))
         self.import_btn.setToolTip(tr("puzzle.import_tip"))
         self.import_btn.setAutoDefault(False)
@@ -472,29 +518,26 @@ class PuzzleImportPage(QWidget):
             else:
                 self.update_plan()
 
-    def save_options(self):
-        """This page's options, into the config as it is now (the sync reads them)."""
+    def save_options(self, *keys: str) -> dict:
+        """Save the options used by this action into the current config."""
         deck = decks.clean_deck_name(self.deck_edit.text()) or self.default_deck
-        config = get_config()
-        config.update(
-            {
-                "puzzle_max": self.max_spin.value(),
-                "puzzle_all": self.all_check.isChecked(),
-                "puzzle_failed_only": self.failed_first,
-                "puzzle_fetch_games": self.fetch_games.isChecked(),
-                "puzzle_deck": "" if deck == self.default_deck else deck,
-                "puzzle_sync_solved": not self.sync_mode.currentData(),
-                "puzzle_sync_on_open": self.sync_on_open.isChecked(),
-                "puzzle_sync_hourly": self.sync_hourly.isChecked(),
-                "puzzle_sync_button": self.sync_button.isChecked(),
-                "puzzle_show_solved": self.show_solved.isChecked(),
-                "update_existing": self.update_existing.isChecked(),
-            }
-        )
-        config.pop("puzzle_sync_failed_only", None)  # replaced by puzzle_sync_solved
-        write_config(config)
-        self.config = config
-        puzzle_sync.update_button(config)
+        values = {
+            "puzzle_max": self.max_spin.value(),
+            "puzzle_all": self.all_check.isChecked(),
+            "puzzle_failed_only": self.failed_first,
+            "puzzle_fetch_games": self.fetch_games.isChecked(),
+            "puzzle_deck": "" if deck == self.default_deck else deck,
+            "puzzle_sync_solved": not self.sync_mode.currentData(),
+            "puzzle_sync_on_open": self.sync_on_open.isChecked(),
+            "puzzle_sync_hourly": self.sync_hourly.isChecked(),
+            "puzzle_sync_button": self.sync_button.isChecked(),
+            "puzzle_show_solved": self.show_solved.isChecked(),
+            "puzzle_update_existing": self.update_existing.isChecked(),
+        }
+        config = update_config({key: values[key] for key in keys})
+        if "puzzle_sync_button" in keys:
+            puzzle_sync.update_button(config)
+        return config
 
     # --- Overview: sync, themes, the token, removing the solved ones ---
 
@@ -538,15 +581,15 @@ class PuzzleImportPage(QWidget):
             self.token_panel.on_remove()
 
     def on_sync(self):
-        self.save_options()
         if self.has_token():
+            self.save_options("puzzle_deck", "puzzle_fetch_games")
             puzzle_sync.sync_puzzles(self, True)
 
     def after_sync(self, message: str):
         """A sync ended (from here, the menu bar button or on its own)."""
         self.update_sync_status()
         if self.cards:  # the statuses of the puzzles listed
-            self.show_cards(self.cards, message)
+            self.show_cards(self.cards, message, checked_ids=self.checked_ids())
 
     def on_remove_solved(self):
         """
@@ -561,13 +604,11 @@ class PuzzleImportPage(QWidget):
             return
         if not askUser(tr("puzzle.remove_solved_ask", count=len(nids)), parent=self, defaultno=True):
             return
-        checked = set(self.checked()) if self.cards else set()
-
         def removed(out):
             tooltip(tr("puzzle.remove_solved_done", count=out.count), parent=mw)
             self.update_sync_status()
             if self.cards:  # their statuses: not imported any more (the checks stay as they were)
-                self.show_cards(self.cards, self.summary_note, keep_checked=checked)
+                self.show_cards(self.cards, self.summary_note, checked_ids=self.checked_ids())
 
         remove_notes(parent=self, note_ids=nids).success(removed).run_in_background()
 
@@ -589,8 +630,8 @@ class PuzzleImportPage(QWidget):
             return
         token = lichess_token()
         all_history, latest = self.all_check.isChecked(), self.max_spin.value()
-        self.save_options()
-        user = puzzle_sync.cache_user(self.config)
+        config = self.save_options("puzzle_max", "puzzle_all", "puzzle_failed_only")
+        user = puzzle_sync.cache_user(config)
         progress = LichessProgress()
 
         def load(col):
@@ -615,7 +656,7 @@ class PuzzleImportPage(QWidget):
 
     def on_reload(self):
         """Forget the activity cache and load again: results changed on Lichess come with it."""
-        if not askUser(tr("puzzle.reload_ask"), parent=self):
+        if not self.has_token() or not askUser(tr("puzzle.reload_ask"), parent=self):
             return
         puzzle_cache.clear_cache(puzzle_cache.FOLDER, puzzle_sync.cache_user(get_config()))
         self.on_load_activity()
@@ -675,11 +716,11 @@ class PuzzleImportPage(QWidget):
                 statuses.append("same")  # from your activity: no game to compare it with
         return statuses
 
-    def show_cards(self, cards: list[PuzzleCard], summary: str = "", keep_checked: set[int] | None = None):
+    def show_cards(self, cards: list[PuzzleCard], summary: str = "", checked_ids: set[str] | None = None):
         """
         Fill the table. The puzzles not imported yet are checked (only the failed ones
         after "Only the failed ones", and never the solved ones hidden), or those in
-        keep_checked (card indexes).
+        checked_ids (puzzle IDs).
         """
         self.cards = cards
         self.statuses = self.statuses_of(cards)
@@ -690,14 +731,14 @@ class PuzzleImportPage(QWidget):
         self.table.setRowCount(len(cards))
         for row, card in enumerate(cards):
             status = self.statuses[row]
-            if keep_checked is None:
+            if checked_ids is None:
                 checked = (
                     status != "same"
                     and not (self.failed_first and card.win is True)
                     and not self.solved_hidden(card)
                 )
             else:
-                checked = row in keep_checked
+                checked = card.puzzle_id in checked_ids and not self.solved_hidden(card)
             check = QTableWidgetItem()
             check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             check.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
@@ -724,16 +765,16 @@ class PuzzleImportPage(QWidget):
         self.table.blockSignals(False)
         self.table.setUpdatesEnabled(True)
         self.table.setSortingEnabled(True)
-        self.stack.setCurrentIndex(PAGE_LIST)
+        self.stack.setCurrentIndex(PAGE_LIST if cards else PAGE_EMPTY)
         self.update_summary()
         self.apply_filter()
-        self.update_plan()
-        if not cards:
-            tooltip(tr("puzzle.no_cards"), parent=self)
 
     def update_summary(self):
         """How many puzzles are listed and failed, the solved ones hidden, then the note of the last load."""
-        text = tr("puzzle.summary", count=len(self.cards), failed=sum(c.win is False for c in self.cards))
+        text = (
+            tr("puzzle.summary", count=len(self.cards), failed=sum(c.win is False for c in self.cards))
+            if self.cards else tr("puzzle.no_cards")
+        )
         hidden = sum(self.solved_hidden(c) for c in self.cards)
         if hidden:
             text += " " + tr("puzzle.solved_hidden", count=hidden)
@@ -755,9 +796,8 @@ class PuzzleImportPage(QWidget):
             self.table.blockSignals(False)
         self.update_summary()
         self.apply_filter()
-        self.update_plan()
         if remember:
-            self.save_options()
+            self.save_options("puzzle_show_solved")
 
     def card_index(self, table_row: int) -> int | None:
         item = self.table.item(table_row, COL_CHECK)
@@ -778,9 +818,11 @@ class PuzzleImportPage(QWidget):
                 text = " ".join([*words_of, decks.puzzle_subdeck(card.themes)]).lower()
             hidden = card is not None and self.solved_hidden(card)
             self.table.setRowHidden(i, hidden or not all(w in text for w in words))
+        self.show_preview(self.table.currentRow())
+        self.update_plan()
 
     def show_preview(self, table_row: int):
-        index = self.card_index(table_row) if table_row >= 0 else None
+        index = self.card_index(table_row) if table_row >= 0 and not self.table.isRowHidden(table_row) else None
         if index is None:
             self.preview.show_game(None)
             return
@@ -847,6 +889,9 @@ class PuzzleImportPage(QWidget):
         checked = Qt.CheckState.Checked
         return sorted(item.data(Qt.ItemDataRole.UserRole) for item in items if item.checkState() == checked)
 
+    def checked_ids(self) -> set[str]:
+        return {self.cards[index].puzzle_id for index in self.checked()}
+
     def needs_game(self, index: int, fetch_games: bool, update: bool) -> bool:
         """
         Whether importing a card fetches its puzzle's game first: a new one when "Start
@@ -863,16 +908,25 @@ class PuzzleImportPage(QWidget):
         if not selected:
             self.import_btn.setText(tr("button.import"))
             self.import_btn.setEnabled(False)
-            self.plan_label.setText(tr("puzzle.plan_none") if self.cards else "")
+            if self.cards:
+                self.plan_label.setText(tr("plan.no_template" if not self.base else "puzzle.plan_none"))
+            else:
+                self.plan_label.clear()
             return
         self.import_btn.setText(tr("button.import_cards", count=len(selected)))
         self.import_btn.setEnabled(self.base is not None)
         update, fetch_games = self.update_existing.isChecked(), self.fetch_games.isChecked()
-        text = plan_text([self.statuses[i] for i in selected], update)
+        text = plan_text([self.statuses[i] for i in selected], update) if self.base else tr("plan.no_template")
         fetch = sum(self.needs_game(i, fetch_games, update) for i in selected)
-        if fetch:
+        if self.base and fetch:
             minutes = max(1, math.ceil(fetch * SECONDS_PER_PUZZLE / 60))
             text += " · " + tr("puzzle.fetch_estimate", count=fetch, minutes=minutes)
+        hidden = sum(
+            self.table.isRowHidden(row) and self.table.item(row, COL_CHECK).checkState() == Qt.CheckState.Checked
+            for row in range(self.table.rowCount())
+        )
+        if hidden:
+            text += " · " + tr("puzzle.marked_hidden", count=hidden)
         self.plan_label.setText(text)
 
     def on_import(self):
@@ -881,7 +935,9 @@ class PuzzleImportPage(QWidget):
             return
         update, fetch_games = self.update_existing.isChecked(), self.fetch_games.isChecked()
         self.deck_edit.setText(decks.clean_deck_name(self.deck_edit.text()) or self.default_deck)
-        self.save_options()
+        self.save_options(
+            "puzzle_deck", "puzzle_fetch_games", "puzzle_show_solved", "puzzle_failed_only", "puzzle_update_existing"
+        )
         to_fetch = [i for i in selected if self.needs_game(i, fetch_games, update)]
         if not to_fetch:
             self.import_cards(selected)
@@ -902,12 +958,13 @@ class PuzzleImportPage(QWidget):
 
     def import_cards(self, indexes: list[int], left: set[int] = frozenset(), note: str = ""):
         update = self.update_existing.isChecked()
+        left_ids = {self.cards[index].puzzle_id for index in left}
         # A card without its game never replaces an imported note: it would lose the opponent's move
         indexes = [
             i for i in indexes if not (update and self.statuses[i] != "new" and not self.cards[i].opponent_move_first)
         ]
         if not indexes:
-            self.show_cards(self.cards, note, keep_checked=set(left))
+            self.show_cards(self.cards, note, checked_ids=left_ids)
             return
         selected = [self.cards[i] for i in indexes]
         try:
@@ -933,7 +990,7 @@ class PuzzleImportPage(QWidget):
             if stats["unreadable"]:
                 notes.append(tr("puzzle.unreadable", count=stats["unreadable"]))
             summary = f"<b>{result}</b> {browse_link}" + "".join(f"<br>{n}" for n in notes)
-            self.show_cards(self.cards, summary, keep_checked=set(left))
+            self.show_cards(self.cards, summary, checked_ids=left_ids)
             self.update_sync_status()
 
         CollectionOp(parent=self, op=op).success(on_success).run_in_background()

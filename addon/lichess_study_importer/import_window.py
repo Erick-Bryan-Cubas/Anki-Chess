@@ -26,7 +26,7 @@ from .i18n import tr
 from .import_presets import ImportPresetButton
 from .puzzle_dialog import PuzzleImportPage
 from .token_panel import token_events
-from .ui_common import apply_language, error_text, lichess_token, restore_window, save_window
+from .ui_common import apply_language, error_text, get_config, lichess_token, restore_window, save_window
 
 WINDOW_KEY = "ankiChessImport"  # window size and position, kept in the Anki profile
 TAB_STUDIES, TAB_PUZZLES, TAB_GAMES = range(3)
@@ -79,20 +79,22 @@ class ImportWindow(QDialog):
         bar.setContentsMargins(12, 8, 8, 8)
         text = QLabel(tr("template.missing"))
         text.setWordWrap(True)
-        install = QPushButton(tr("template.install"))
-        install.clicked.connect(self.on_install_template)
+        self.install_btn = QPushButton(tr("template.install"))
+        self.install_btn.setAutoDefault(False)
+        self.install_btn.clicked.connect(self.on_install_template)
         bar.addWidget(text, 1)
-        bar.addWidget(install)
+        bar.addWidget(self.install_btn)
         self.template_bar.setVisible(not anki_ops.find_chess_note_types())
         layout.addWidget(self.template_bar)
 
         self.tabs = CurrentTabWidget()
-        self.pages = ()
         self.build_pages(tab, urls)
+        self.puzzles.token_panel.dismissed.connect(self.cancel_token_request)
         layout.addWidget(self.tabs, 1)
 
         bottom = QHBoxLayout()
         close = QPushButton(tr("button.close"))
+        close.setAutoDefault(False)
         close.clicked.connect(self.reject)
         self.presets = ImportPresetButton(self, self.preset_page)
         bottom.addWidget(self.presets)
@@ -104,14 +106,10 @@ class ImportWindow(QDialog):
 
     def preset_page(self):
         index = self.tabs.currentIndex()
-        return TABS[index][0], self.pages[index]
+        section, title, _ = TABS[index]
+        return section, tr(title), self.pages[index]
 
     def build_pages(self, tab: int, urls: str = ""):
-        """The pages read the note types when built: built again once the template is installed."""
-        for page in self.pages:
-            page.save_layout()
-            page.deleteLater()
-        self.tabs.clear()
         self.studies = StudyImportPage(self, urls, ask_token=self.ask_token)
         self.puzzles = PuzzleImportPage(self)
         self.games = GameImportPage(self)
@@ -135,6 +133,9 @@ class ImportWindow(QDialog):
             self.tabs.setCurrentIndex(TAB_STUDIES)
             then()
 
+    def cancel_token_request(self):
+        self._after_token = None
+
     def on_install_template(self):
         try:
             template = template_install.bundled()
@@ -145,17 +146,23 @@ class ImportWindow(QDialog):
             showWarning(tr("template.unbundled"), parent=self)
             return
 
+        self.install_btn.setEnabled(False)
+
         def on_installed(version: str):
+            base = anki_ops.default_base(get_config().get("base_note_type", ""))
+            for page in self.pages:
+                page.set_base(base)
             self.template_bar.hide()
-            self.build_pages(self.tabs.currentIndex())
             tooltip(tr("template.installed", version=version), parent=self)
+
+        def on_failed(e: Exception):
+            self.install_btn.setEnabled(True)
+            showWarning(error_text(e), parent=self)
 
         CollectionOp(
             parent=self,
             op=lambda col: anki_ops.install_template(col, template),
-        ).success(lambda _: on_installed(template.version)).failure(
-            lambda e: showWarning(error_text(e), parent=self)
-        ).run_in_background()
+        ).success(lambda _: on_installed(template.version)).failure(on_failed).run_in_background()
 
     def done(self, result: int):
         save_window(self, WINDOW_KEY)

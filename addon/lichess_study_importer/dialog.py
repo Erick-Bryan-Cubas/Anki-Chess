@@ -50,7 +50,6 @@ from aqt.qt import (
     QTableWidget,
     QTableWidgetItem,
     QTimer,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -86,12 +85,15 @@ from .ui_common import (
     lichess_token,
     StatusLabel,
     lichess_waiter,
+    menu_button,
     muted_label,
     readonly_item,
     restore_columns,
     save_columns,
+    source_row,
     status_color,
-    write_config,
+    style_primary,
+    update_config,
 )
 
 KIND_KEYS = {
@@ -314,16 +316,12 @@ class StudyImportPage(QWidget):
         self.base = anki_ops.default_base(self.config.get("base_note_type", ""))
         self.root = decks.root_name(self.config.get("deck_root"))
         # Note types a chapter can use: (name, mode, exists)
-        self.choices = anki_ops.note_type_choices(self.base) if self.base else []
-        self.choice_modes = {name: mode for name, mode, _ in self.choices}
-        self.choice_exists = {name: exists for name, _, exists in self.choices}
+        self.refresh_note_type_choices()
         base_name = self.base["name"] if self.base else "AnkiChess"
 
         layout = QVBoxLayout(self)
 
         # --- Sources: a link, or more sources in a menu ---
-        src = QHBoxLayout()
-        src.setSpacing(8)
         self.url_edit = QLineEdit(urls)
         self.url_edit.setPlaceholderText(tr("source.url_placeholder"))
         self.url_edit.setAccessibleName(tr("source.study_link"))
@@ -335,37 +333,13 @@ class StudyImportPage(QWidget):
         open_file.clicked.connect(self.on_open_file)
         paste = QPushButton(tr("source.paste"))
         paste.clicked.connect(self.on_paste)
-        more = QToolButton()
-        more_label = tr("source.more")
-        more.setText(f"{more_label}  ▾")
-        more.setAccessibleName(more_label)
-        more.setCursor(Qt.CursorShape.PointingHandCursor)
-        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        more.setStyleSheet("""
-            QToolButton {
-                color: palette(button-text);
-                background: palette(button);
-                border: 1px solid palette(mid);
-                border-radius: 6px;
-                padding: 0 11px;
-                font-weight: 600;
-            }
-            QToolButton:hover { background: palette(alternate-base); }
-            QToolButton:hover, QToolButton:focus { border-color: palette(highlight); }
-            QToolButton:pressed { background: palette(mid); }
-            QToolButton::menu-indicator { image: none; width: 0; }
-        """)
-        more_menu = QMenu(more)
+        more = menu_button(tr("source.more"))
         for key, slot in (
             ("source.user_studies", self.on_user_studies),
             ("menu.update_studies", self.on_update_studies),
         ):
-            more_menu.addAction(tr(key), slot)
-        more.setMenu(more_menu)
-        for control in (self.url_edit, self.url_btn, open_file, paste, more):
-            control.setMinimumHeight(30)
-            src.addWidget(control, 1 if control is self.url_edit else 0)
-        layout.addLayout(src)
+            more.menu().addAction(tr(key), slot)
+        layout.addLayout(source_row(self.url_edit, self.url_btn, open_file, paste, more))
 
         # Only while there is something to say: downloading, what was loaded, an error
         self.study_label = StatusLabel("")
@@ -512,14 +486,16 @@ class StudyImportPage(QWidget):
         # --- What the import will do, and the import ---
         bottom = QHBoxLayout()
         self.update_existing = QCheckBox(tr("form.update_existing"))
-        self.update_existing.setChecked(bool(self.config.get("update_existing", False)))
+        self.update_existing.setToolTip(tr("form.update_existing_tip"))
+        self.update_existing.setChecked(bool(self.config.get("study_update_existing", self.config.get("update_existing"))))
         self.update_existing.toggled.connect(lambda _: self.update_plan())
         self.plan_label = QLabel()
         self.plan_label.setWordWrap(True)
         self.import_btn = QPushButton(tr("button.import"))
-        self.import_btn.setDefault(True)
+        self.import_btn.setAutoDefault(False)
         self.import_btn.setEnabled(False)
         self.import_btn.clicked.connect(self.on_import)
+        style_primary(self.import_btn)
         bottom.addWidget(self.update_existing)
         bottom.addWidget(self.plan_label, 1)
         bottom.addWidget(self.import_btn)
@@ -532,7 +508,7 @@ class StudyImportPage(QWidget):
 
         for keys, slot in (
             ("Ctrl+O", self.on_open_file),
-            ("Ctrl+F", lambda: (self.filter_edit.setFocus(), self.filter_edit.selectAll())),
+            ("Ctrl+F", self.focus_filter),
             ("Ctrl+Return", self.on_import),
         ):
             shortcut = QShortcut(QKeySequence(keys), self)
@@ -543,11 +519,37 @@ class StudyImportPage(QWidget):
         space.activated.connect(self.toggle_selected)
 
         # Without a note type, the window's banner says so above the tabs
-        if self.base and urls:
+        if urls:
             self.on_load_url()
 
     def save_layout(self):
         save_columns(self.table, COLUMNS_KEY)
+
+    def refresh_note_type_choices(self):
+        self.choices = anki_ops.note_type_choices(self.base) if self.base else []
+        self.choice_modes = {name: mode for name, mode, _ in self.choices}
+        self.choice_exists = {name: exists for name, _, exists in self.choices}
+
+    def set_base(self, base):
+        self.base = base
+        self.refresh_note_type_choices()
+        self.table.horizontalHeaderItem(COL_NOTE_TYPE).setToolTip(tr("table.note_type_tip", base=base["name"]))
+        if not self.rows:
+            return
+        builds_structures = anki_ops.builds_structures(mw.col, base)
+        for row in self.rows:
+            if row.structure:
+                row.note_type = self.structure_type
+                row.blocked = "" if builds_structures else "structure.needs_template_tip"
+            elif row.note_type not in self.choice_modes:
+                row.note_type = self.note_type_for_mode(mode_for(row.side, row.chapter.side_to_move))
+        self.refresh_statuses()
+        for i, row in enumerate(self.rows):
+            self.refresh_row(row, i)
+        self.apply_filter()
+        self.study_label.setText(self.summary_text())
+        self.update_plan()
+        self.show_preview(self.table.currentRow())
 
     def preset_settings(self) -> dict:
         return {
@@ -587,22 +589,27 @@ class StudyImportPage(QWidget):
         box = QVBoxLayout(self.imported_box)
         box.setContentsMargins(0, 0, 0, 0)
         heading = QLabel(f"<b>{tr('start.imported')}</b>")
-        hint = muted_label(tr("start.hint"))
-        hint.setWordWrap(True)
+        self.imported_filter = QLineEdit()
+        self.imported_filter.setPlaceholderText(tr("start.filter"))
+        self.imported_filter.setAccessibleName(tr("start.filter"))
+        self.imported_filter.setClearButtonEnabled(True)
+        self.imported_filter.textChanged.connect(self.filter_imported)
         self.imported_list = QListWidget()
         self.imported_list.itemDoubleClicked.connect(lambda _: self.load_imported())
+        self.imported_list.itemChanged.connect(self.update_imported_actions)
+        self.imported_list.itemSelectionChanged.connect(self.update_imported_actions)
         update = QPushButton(tr("menu.update_studies"))
         update.setToolTip(tr("window.update_tip"))
         update.clicked.connect(self.on_update_studies)
-        load = QPushButton(tr("start.load"))
-        load.setToolTip(tr("start.load_tip"))
-        load.clicked.connect(self.load_imported)
+        self.load_study_btn = QPushButton()
+        self.load_study_btn.setAutoDefault(False)
+        self.load_study_btn.clicked.connect(self.load_imported)
         row = QHBoxLayout()
         row.addWidget(update)
         row.addStretch(1)
-        row.addWidget(load)
+        row.addWidget(self.load_study_btn)
         box.addWidget(heading)
-        box.addWidget(hint)
+        box.addWidget(self.imported_filter)
         box.addWidget(self.imported_list, 1)
         box.addLayout(row)
         layout.addWidget(self.imported_box, 1)
@@ -640,12 +647,37 @@ class StudyImportPage(QWidget):
             self.imported_list.addItem(item)
         self.imported_box.setVisible(bool(studies))
         self.empty_state.setVisible(not studies)
+        self.filter_imported()
+
+    def focus_filter(self):
+        field = self.filter_edit if self.stack.currentIndex() == 1 else self.imported_filter
+        field.setFocus()
+        field.selectAll()
+
+    def imported_items(self):
+        return (self.imported_list.item(i) for i in range(self.imported_list.count()))
+
+    def filter_imported(self):
+        words = self.imported_filter.text().casefold().split()
+        for item in self.imported_items():
+            name = item.text().casefold()
+            item.setHidden(not all(word in name for word in words))
+        self.update_imported_actions()
+
+    def marked_studies(self):
+        return [item for item in self.imported_items() if item.checkState() == Qt.CheckState.Checked]
+
+    def selected_study_items(self):
+        return [item for item in self.imported_list.selectedItems() if not item.isHidden()]
+
+    def update_imported_actions(self):
+        marked = self.marked_studies()
+        self.load_study_btn.setText(tr("start.load_marked", count=len(marked)) if marked else tr("start.load_selected"))
+        self.load_study_btn.setEnabled(bool(marked or self.selected_study_items()))
 
     def load_imported(self):
-        items = [self.imported_list.item(i) for i in range(self.imported_list.count())]
-        ids = [i.data(Qt.ItemDataRole.UserRole) for i in items if i.checkState() == Qt.CheckState.Checked]
-        if not ids and self.imported_list.currentItem():
-            ids = [self.imported_list.currentItem().data(Qt.ItemDataRole.UserRole)]
+        items = self.marked_studies() or self.selected_study_items()
+        ids = [item.data(Qt.ItemDataRole.UserRole) for item in items]
         if ids:
             self.load_urls(" ".join(f"https://lichess.org/study/{i}" for i in ids))
 
@@ -670,11 +702,11 @@ class StudyImportPage(QWidget):
         paths, _ = QFileDialog.getOpenFileNames(
             self,
             tr("source.file_dialog_title"),
-            self.config.get("last_dir", ""),
+            get_config().get("last_dir", ""),
             tr("source.file_filter"),
         )
         if paths:
-            self.config["last_dir"] = os.path.dirname(paths[0])
+            update_config({"last_dir": os.path.dirname(paths[0])})
             self.load_files(paths)
 
     def load_files(self, paths: list[str]):
@@ -694,10 +726,10 @@ class StudyImportPage(QWidget):
             self.load_sources([(text, tr("source.pasted"), True)])
 
     def on_user_studies(self):
-        dialog = UserStudiesDialog(self, self.config.get("lichess_username", ""), lichess_token())
+        dialog = UserStudiesDialog(self, get_config().get("lichess_username", ""), lichess_token())
         if not dialog.exec():
             return
-        self.config["lichess_username"] = dialog.user_edit.text().strip()
+        update_config({"lichess_username": dialog.user_edit.text().strip()})
         ids = dialog.selected_ids()
         if ids:
             self.load_urls(" ".join(f"https://lichess.org/study/{i}" for i in ids))
@@ -761,8 +793,9 @@ class StudyImportPage(QWidget):
 
     def load_sources(self, sources: list[tuple[str, str, bool]]):
         """(PGN text, source name, whole study?) of each loaded study or file."""
-        study_decks = self.config.get("study_decks", {})
-        chapter_decks = self.config.get("chapter_decks", {})
+        config = get_config()
+        study_decks = config.get("study_decks", {})
+        chapter_decks = config.get("chapter_decks", {})
         builds_structures = anki_ops.builds_structures(mw.col, self.base)
         self.studies, self.rows = [], []
         for text, source, complete in sources:
@@ -982,8 +1015,6 @@ class StudyImportPage(QWidget):
     def fill_row(self, i: int, row: Row):
         ch = row.chapter
         check = QTableWidgetItem()
-        flags = Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
-        check.setFlags((flags if row.importable else Qt.ItemFlag.NoItemFlags) | Qt.ItemFlag.ItemIsSelectable)
         check.setCheckState(Qt.CheckState.Checked if row.checked else Qt.CheckState.Unchecked)
         self.table.setItem(i, COL_CHECK, check)
 
@@ -1005,6 +1036,11 @@ class StudyImportPage(QWidget):
         i = self.table_row(row) if i is None else i
         populating, self._populating = self._populating, True
         try:
+            flags = Qt.ItemFlag.ItemIsSelectable
+            if row.importable:
+                flags |= Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
+            self.table.item(i, COL_CHECK).setFlags(flags)
+
             status = STATUS_KEYS.get(row.status)
             item = self.table.item(i, COL_STATUS)
             item.setText(tr(status) if status else "")
@@ -1322,14 +1358,14 @@ class StudyImportPage(QWidget):
         """
         if not study or not study.key:
             return
-        study_decks = dict(self.config.get("study_decks", {}))
+        saved = get_config().get("study_decks", {})
+        study_decks = dict(saved)
         if study.deck != study.default_deck:
             study_decks[study.key] = study.deck
         else:
             study_decks.pop(study.key, None)
-        if study_decks != self.config.get("study_decks", {}):
-            self.config["study_decks"] = study_decks
-            write_config(self.config)
+        if study_decks != saved:
+            update_config({"study_decks": study_decks})
 
     def refresh_deck_names(self):
         self.deck_names.setStringList(anki_ops.deck_names(mw.col))
@@ -1396,10 +1432,10 @@ class StudyImportPage(QWidget):
 
     def update_plan(self):
         counts, created = self.plan()
-        if not counts["chapters"]:
+        if not self.base or not counts["chapters"]:
             self.import_btn.setText(tr("button.import"))
             self.import_btn.setEnabled(False)
-            self.plan_label.setText("")
+            self.plan_label.setText(tr("plan.no_template" if not self.base else "start.no_chapters_selected"))
             return
         self.import_btn.setText(tr("button.import_plan", chapters=counts["chapters"], notes=counts["notes"]))
         self.import_btn.setEnabled(self.base is not None)
@@ -1426,14 +1462,15 @@ class StudyImportPage(QWidget):
 
     def renamed_decks(self) -> dict:
         """Config entries keeping the deck names edited for these studies (defaults removed)."""
-        study_decks = dict(self.config.get("study_decks", {}))
+        config = get_config()
+        study_decks = dict(config.get("study_decks", {}))
         for study in self.studies:
             if study.key:
                 if study.deck != study.default_deck:
                     study_decks[study.key] = study.deck
                 else:
                     study_decks.pop(study.key, None)
-        chapter_decks = dict(self.config.get("chapter_decks", {}))
+        chapter_decks = dict(config.get("chapter_decks", {}))
         for row in self.rows:
             key = row.chapter.dedupe_key
             if key:
@@ -1464,16 +1501,15 @@ class StudyImportPage(QWidget):
 
         update_existing = self.update_existing.isChecked()
         stats = {}
-        self.config.update(
+        update_config(
             {
                 "include_games": self.include_games.isChecked(),
                 "split_lines": self.split_lines.isChecked(),
                 "key_moves": self.key_moves.isChecked(),
-                "update_existing": update_existing,
+                "study_update_existing": update_existing,
                 **self.renamed_decks(),
             }
         )
-        write_config(self.config)
 
         def on_success(_changes):
             # The page stays open, to import more chapters or another study

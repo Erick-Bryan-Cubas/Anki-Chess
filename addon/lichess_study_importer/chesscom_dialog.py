@@ -7,6 +7,7 @@ in their PGN gives the errors and the best moves.
 
 from __future__ import annotations
 
+import html
 import os
 
 from aqt import mw
@@ -23,40 +24,48 @@ from aqt.qt import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
+    QSignalBlocker,
+    QSplitter,
     Qt,
     QTableWidget,
     QTableWidgetItem,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 from aqt.utils import askUser, showWarning, tooltip
 
 from . import anki_ops, chesscom, decks, engine, lichess_api, recent_games
-from .chess_lib import chess
+from .chess_lib import chess, read_pgn
 from .game_analysis import (
     ALL_KINDS,
     DEFAULT_KINDS,
     ENGINE_KINDS,
     AnalysisOptions,
+    GameCard,
     analyze_game,
     has_server_analysis,
 )
 from .i18n import tr
+from .pgn_split import MODE_FLIPPED
 from .ui_common import (
+    BoardPreview,
+    StatusLabel,
     ask_pgn,
     browse,
     error_text,
     get_config,
     lichess_token,
+    menu_button,
+    muted_label,
     paint_status,
     plan_text,
     readonly_item,
     restore_columns,
     save_columns,
-    write_config,
+    source_row,
+    style_primary,
+    update_config,
 )
 
 COL_CHECK, COL_MOVE, COL_KIND, COL_SOLUTION, COL_EVAL, COL_STATUS, COL_DECK = range(7)
@@ -195,8 +204,9 @@ class GameImportPage(QWidget):
         self.config = get_config()
         self.game: chess.pgn.Game | None = None
         self.preset_side: chess.Color | None = None
-        self.cards = []
+        self.cards: list[GameCard] = []
         self.statuses: list[str] = []
+        self.analyzed_options: AnalysisOptions | None = None
         self.last_nids: list[int] = []
         self.base = anki_ops.default_base(self.config.get("base_note_type", ""))
         self.root = decks.root_name(self.config.get("deck_root"))
@@ -204,38 +214,39 @@ class GameImportPage(QWidget):
         layout = QVBoxLayout(self)
 
         # --- Sources ---
-        src = QHBoxLayout()
         self.url_edit = QLineEdit()
         self.url_edit.setPlaceholderText(tr("cc.url_placeholder"))
+        self.url_edit.setAccessibleName(tr("cc.game_link"))
+        self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self.on_load_link)
         load = QPushButton(tr("cc.load_link"))
         load.clicked.connect(self.on_load_link)
         recent = QPushButton(tr("recent.button"))
         recent.setToolTip(tr("recent.button_tip"))
         recent.clicked.connect(self.on_recent_games)
-        more = QToolButton()
-        more.setText(tr("source.more"))
-        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        more_menu = QMenu(more)
-        more_menu.addAction(tr("cc.open_file"), self.on_open_file)
-        more_menu.addAction(tr("cc.paste"), self.on_paste)
-        more.setMenu(more_menu)
-        for widget, stretch in ((self.url_edit, 1), (load, 0), (recent, 0), (more, 0)):
-            src.addWidget(widget, stretch)
-        layout.addLayout(src)
+        more = menu_button(tr("source.more"))
+        more.menu().addAction(tr("cc.open_file"), self.on_open_file)
+        more.menu().addAction(tr("cc.paste"), self.on_paste)
+        layout.addLayout(source_row(self.url_edit, load, recent, more))
 
-        self.summary = QLabel(tr("cc.none"))
+        self.summary = StatusLabel()
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.summary.linkActivated.connect(self.on_summary_link)
         layout.addWidget(self.summary)
 
         # --- Options ---
-        opts = QFormLayout()
+        self.options = QWidget()
+        opts = QFormLayout(self.options)
+        opts.setContentsMargins(0, 0, 0, 0)
+        opts.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         side_row = QHBoxLayout()
         self.side_combo = QComboBox()
+        self.side_combo.setAccessibleName(tr("cc.side"))
+        self.side_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.side_combo.setMinimumContentsLength(16)
         self.analyze_btn = QPushButton(tr("cc.analyze"))
-        self.analyze_btn.setEnabled(False)
+        self.analyze_btn.setAutoDefault(False)
         self.analyze_btn.clicked.connect(self.on_analyze)
         self.advanced_btn = QPushButton(tr("cc.advanced"))
         self.advanced_btn.setCheckable(True)
@@ -247,6 +258,7 @@ class GameImportPage(QWidget):
         opts.addRow(tr("cc.side"), side_row)
 
         kinds_box = QGridLayout()
+        kinds_box.setColumnStretch(4, 1)
         selected = set(self.config.get("chesscom_kinds") or DEFAULT_KINDS)
         self.kind_checks: dict[str, QCheckBox] = {}
         for i, kind in enumerate(ALL_KINDS):
@@ -255,7 +267,7 @@ class GameImportPage(QWidget):
             self.kind_checks[kind] = check
             kinds_box.addWidget(check, i // 4, i % 4)
         opts.addRow(tr("cc.cards"), kinds_box)
-        layout.addLayout(opts)
+        layout.addWidget(self.options)
 
         # Stockfish: only for games without an analysis in their PGN
         self.advanced = QWidget()
@@ -280,7 +292,16 @@ class GameImportPage(QWidget):
         layout.addWidget(self.advanced)
         self.advanced.setVisible(False)
 
+        self.feedback = muted_label("")
+        self.feedback.setWordWrap(True)
+        self.feedback.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.feedback, 1)
+
         # --- Cards ---
+        self.results = QWidget()
+        results_layout = QVBoxLayout(self.results)
+        results_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.results, 1)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
             [
@@ -295,25 +316,46 @@ class GameImportPage(QWidget):
         )
         for col, width in COLUMN_WIDTHS.items():
             self.table.setColumnWidth(col, width)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setAlternatingRowColors(True)
         self.table.itemChanged.connect(lambda item: self.update_plan())
-        layout.addWidget(self.table, 1)
+        self.table.currentCellChanged.connect(lambda row, *_: self.show_preview(row))
         restore_columns(self.table, COLUMNS_KEY)
+        self.preview = BoardPreview(none_text=tr("cc.preview_none"))
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self.table)
+        splitter.addWidget(self.preview)
+        splitter.setStretchFactor(0, 1)
+        splitter.setCollapsible(0, False)
+        results_layout.addWidget(splitter, 1)
 
         bottom = QHBoxLayout()
         self.update_existing = QCheckBox(tr("form.update_existing"))
-        self.update_existing.setChecked(bool(self.config.get("update_existing", False)))
+        self.update_existing.setToolTip(tr("form.update_existing_tip"))
+        self.update_existing.setChecked(bool(self.config.get("game_update_existing", self.config.get("update_existing"))))
         self.update_existing.toggled.connect(lambda _: self.update_plan())
-        self.plan_label = QLabel()
+        self.plan_label = muted_label("")
+        self.plan_label.setWordWrap(True)
         self.import_btn = QPushButton(tr("button.import"))
-        self.import_btn.setEnabled(False)
+        self.import_btn.setAutoDefault(False)
         self.import_btn.clicked.connect(self.on_import)
+        style_primary(self.import_btn)
         bottom.addWidget(self.update_existing)
         bottom.addWidget(self.plan_label, 1)
         bottom.addWidget(self.import_btn)
-        layout.addLayout(bottom)
+        results_layout.addLayout(bottom)
 
         # Without a note type, the window's banner says so above the tabs
+        self.side_combo.currentIndexChanged.connect(self.update_analysis_state)
+        self.time_spin.valueChanged.connect(self.update_analysis_state)
+        for check in self.kind_checks.values():
+            check.toggled.connect(self.update_analysis_state)
+        self.update_analysis_state()
         self.refresh_engine_label()
+
+    def set_base(self, base):
+        self.base = base
+        self.update_plan()
 
     def save_layout(self):
         save_columns(self.table, COLUMNS_KEY)
@@ -327,7 +369,6 @@ class GameImportPage(QWidget):
         }
 
     def apply_preset(self, settings: dict) -> None:
-        previous = self.analysis_options()
         kinds = settings.get("kinds", self.selected_kinds())
         for kind, check in self.kind_checks.items():
             check.setChecked(kind in kinds)
@@ -338,11 +379,6 @@ class GameImportPage(QWidget):
         if not self.game:
             self.preset_side = side
         self.update_existing.setChecked(settings.get("update_existing", self.update_existing.isChecked()))
-        if self.cards and previous != self.analysis_options():
-            self.cards, self.statuses = [], []
-            self.table.setRowCount(0)
-            self.update_plan()
-            self.plan_label.setText(tr("presets.analyze_again"))
 
     def show_advanced(self, shown: bool):
         self.advanced.setVisible(shown)
@@ -351,7 +387,7 @@ class GameImportPage(QWidget):
     # --- Engine ---
 
     def engine_path(self) -> str | None:
-        return engine.find_stockfish(self.config.get("stockfish_path", ""))
+        return engine.find_stockfish(get_config().get("stockfish_path", ""))
 
     def refresh_engine_label(self):
         path = self.engine_path()
@@ -362,8 +398,7 @@ class GameImportPage(QWidget):
     def on_choose_engine(self):
         path, _ = QFileDialog.getOpenFileName(self, "Stockfish", "", "")
         if path:
-            self.config["stockfish_path"] = path
-            write_config(self.config)
+            update_config({"stockfish_path": path})
             self.refresh_engine_label()
 
     def download_engine(self, then=None):
@@ -393,10 +428,11 @@ class GameImportPage(QWidget):
     # --- Loading ---
 
     def on_recent_games(self):
-        dialog = RecentGamesDialog(self, self.config)
+        config = get_config()
+        dialog = RecentGamesDialog(self, config)
         if dialog.exec() and dialog.selected_game():
             game = dialog.selected_game()
-            write_config(self.config)  # the usernames
+            update_config({key: config[key] for key in ("chesscom_user", "lichess_user") if key in config})
             self.url_edit.setText(game.url)
             self.load_pgn(game.pgn, game.user_color)
 
@@ -404,12 +440,12 @@ class GameImportPage(QWidget):
         path, _ = QFileDialog.getOpenFileName(
             self,
             tr("cc.open_file"),
-            self.config.get("last_dir", ""),
+            get_config().get("last_dir", ""),
             tr("source.file_filter"),
         )
         if not path:
             return
-        self.config["last_dir"] = os.path.dirname(path)
+        update_config({"last_dir": os.path.dirname(path)})
         try:
             with open(path, encoding="utf-8-sig") as f:
                 self.load_pgn(f.read())
@@ -457,10 +493,10 @@ class GameImportPage(QWidget):
         self.summary.setText(
             tr(
                 "cc.summary",
-                white=h.get("White", "?"),
-                black=h.get("Black", "?"),
-                date=h.get("Date", "?"),
-                result=h.get("Result", "*"),
+                white=html.escape(h.get("White", "?")),
+                black=html.escape(h.get("Black", "?")),
+                date=html.escape(h.get("Date", "?")),
+                result=html.escape(h.get("Result", "*")),
                 labels=labels,
             )
         )
@@ -470,22 +506,25 @@ class GameImportPage(QWidget):
             self.show_advanced(False)
             self.advanced_btn.setChecked(False)
 
-        self.side_combo.clear()
-        self.side_combo.addItem(tr("cc.side_white", name=h.get("White", "?")), chess.WHITE)
-        self.side_combo.addItem(tr("cc.side_black", name=h.get("Black", "?")), chess.BLACK)
         if self.preset_side is not None:
             user_color, self.preset_side = self.preset_side, None
-        mine = {u.lower() for u in self.config.get("chesscom_usernames", [])}
-        mine |= {self.config.get(k, "").lower() for k in ("chesscom_user", "lichess_user")} - {""}
-        if user_color == chess.BLACK or (
+        config = get_config()
+        mine = {u.lower() for u in config.get("chesscom_usernames", [])}
+        mine |= {config.get(k, "").lower() for k in ("chesscom_user", "lichess_user")} - {""}
+        black = user_color == chess.BLACK or (
             user_color is None and h.get("Black", "").lower() in mine and h.get("White", "").lower() not in mine
-        ):
-            self.side_combo.setCurrentIndex(1)
+        )
+        with QSignalBlocker(self.side_combo):
+            self.side_combo.clear()
+            self.side_combo.addItem(tr("cc.side_white", name=h.get("White", "?")), chess.WHITE)
+            self.side_combo.addItem(tr("cc.side_black", name=h.get("Black", "?")), chess.BLACK)
+            self.side_combo.setCurrentIndex(int(black))
 
+        self.analyzed_options = None
         self.cards, self.statuses = [], []
+        self.last_nids = []
         self.table.setRowCount(0)
-        self.analyze_btn.setEnabled(True)
-        self.update_plan()
+        self.update_analysis_state()
 
     # --- Analysis ---
 
@@ -501,8 +540,30 @@ class GameImportPage(QWidget):
             solution_time=max(1.0, move_time * 3),
         )
 
-    def on_analyze(self):
+    def update_analysis_state(self):
+        options = self.analysis_options()
+        stale = self.analyzed_options is not None and self.analyzed_options != options
+        ready = self.analyzed_options is not None and not stale
+        self.options.setVisible(self.game is not None)
+        self.analyze_btn.setText(tr("cc.reanalyze" if stale else "cc.analyze"))
+        self.analyze_btn.setEnabled(self.game is not None and bool(options.kinds))
         if not self.game:
+            message = f"<h3>{tr('cc.empty_title')}</h3><p>{tr('cc.empty_hint')}</p>"
+        elif not options.kinds:
+            message = tr("cc.choose_kinds")
+        elif stale:
+            message = tr("cc.analysis_changed")
+        elif not ready:
+            message = tr("cc.ready")
+        else:
+            message = tr("cc.no_cards") if not self.cards else ""
+        self.feedback.setText(message)
+        self.feedback.setVisible(bool(message))
+        self.results.setVisible(ready and bool(self.cards))
+        self.update_plan()
+
+    def on_analyze(self):
+        if not self.analyze_btn.isEnabled():
             return
         options = self.analysis_options()
         path = self.engine_path()
@@ -530,6 +591,7 @@ class GameImportPage(QWidget):
 
         def finished(cards):
             if self.game is game and self.analysis_options() == options:
+                self.analyzed_options = options
                 self.show_cards(cards)
 
         QueryOp(parent=self, op=task, success=finished).failure(
@@ -543,7 +605,7 @@ class GameImportPage(QWidget):
         self.table.setRowCount(len(self.cards))
         for row, card in enumerate(self.cards):
             check = QTableWidgetItem()
-            check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             checked = self.statuses[row] != "same"
             check.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
             self.table.setItem(row, COL_CHECK, check)
@@ -559,9 +621,23 @@ class GameImportPage(QWidget):
                 self.table.setItem(row, col, readonly_item(value, tip))
             paint_status(self.table.item(row, COL_STATUS), self.statuses[row], self.table)
         self.table.blockSignals(False)
-        self.update_plan()
-        if not self.cards:
-            tooltip(tr("cc.no_cards"), parent=self)
+        self.update_analysis_state()
+        if self.cards and self.table.currentRow() < 0:
+            self.table.selectRow(0)
+        self.show_preview(self.table.currentRow())
+
+    def show_preview(self, row: int):
+        if not 0 <= row < len(self.cards) or self.analyzed_options is None:
+            self.preview.show_game(None)
+            return
+        card = self.cards[row]
+        try:
+            game = read_pgn(card.pgn())
+        except (ValueError, KeyError, AssertionError):
+            self.preview.show_game(None)
+            return
+        caption = f"<b>{html.escape(card.name)}</b><br>{html.escape(card.solution_text)}"
+        self.preview.show_game(game, int(card.mode == MODE_FLIPPED), self.analyzed_options.user_color, caption)
 
     def placement(self, card) -> decks.Placement:
         return decks.place_game_card(card, self.root)
@@ -580,21 +656,25 @@ class GameImportPage(QWidget):
         ]
 
     def update_plan(self):
-        selected = self.checked_cards() if self.cards else []
-        if not selected:
+        ready = self.analyzed_options is not None and self.analyzed_options == self.analysis_options()
+        selected = self.checked_cards() if ready and self.cards else []
+        if not self.base or not selected:
             self.import_btn.setText(tr("button.import"))
             self.import_btn.setEnabled(False)
-            self.plan_label.setText("")
+            self.plan_label.setText(tr("plan.no_template" if not self.base else "cc.no_selection"))
             return
         self.import_btn.setText(tr("button.import_cards", count=len(selected)))
-        self.import_btn.setEnabled(self.base is not None)
-        statuses = [s for c, s in zip(self.cards, self.statuses) if c in selected]
-        self.plan_label.setText(f"<small>{plan_text(statuses, self.update_existing.isChecked())}</small>")
+        self.import_btn.setEnabled(True)
+        statuses = [
+            status for row, status in enumerate(self.statuses)
+            if self.table.item(row, COL_CHECK).checkState() == Qt.CheckState.Checked
+        ]
+        self.plan_label.setText(plan_text(statuses, self.update_existing.isChecked()))
 
     def on_import(self):
-        selected = self.checked_cards()
-        if not selected or not self.base:
+        if not self.import_btn.isEnabled() or self.analyzed_options != self.analysis_options():
             return
+        selected = self.checked_cards()
         try:
             models = {m: anki_ops.ensure_mode_note_type(self.base, m) for m in {c.mode for c in selected}}
         except anki_ops.ChessImportError as e:
@@ -604,24 +684,26 @@ class GameImportPage(QWidget):
 
         side = self.side_combo.currentData()
         username = self.game.headers.get("White" if side == chess.WHITE else "Black", "")
-        usernames = list(dict.fromkeys([*self.config.get("chesscom_usernames", []), username]))
+        usernames = list(dict.fromkeys([*get_config().get("chesscom_usernames", []), username]))
         update_existing = self.update_existing.isChecked()
-        self.config.update(
+        update_config(
             {
                 "chesscom_usernames": [u for u in usernames if u and u != "?"],
                 "chesscom_kinds": sorted(self.selected_kinds()),
                 "analysis_time": self.time_spin.value(),
-                "update_existing": update_existing,
+                "game_update_existing": update_existing,
             }
         )
-        write_config(self.config)
+        game = self.game
         stats = {}
 
         def on_success(_changes):
             # The page stays open: statuses now show what was imported
             result = tr("cc.result", **stats)
-            self.last_nids = stats.get("nids", [])
             tooltip(result, parent=mw)
+            if self.game is not game:
+                return
+            self.last_nids = stats.get("nids", [])
             text = self.summary.text().split("<br><b>")[0]
             self.summary.setText(f"{text}<br><b>{result}</b> {tr('result.browse') if self.last_nids else ''}")
             self.show_cards(self.cards)
