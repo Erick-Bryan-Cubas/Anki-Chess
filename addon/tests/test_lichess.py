@@ -154,7 +154,7 @@ class FakeLichess:
             if isinstance(answer, tuple):
                 code, body, headers = answer
                 raise urllib.error.HTTPError(req.full_url, code, "", headers, io.BytesIO(body))
-            return io.BytesIO(answer)
+            return answer if isinstance(answer, io.BytesIO) else io.BytesIO(answer)
 
         def pause(seconds):
             self.sleeps.append(round(seconds, 3))
@@ -247,6 +247,156 @@ def test_no_access_is_not_tried_again(monkeypatch):
         lichess_api.fetch_study_pgn("abcdefgh", wait=wait)
     assert e.value.key == "error.no_access"
     assert asked == [] and len(fake.requests) == 1
+
+
+# --- Last-Modified: the update downloads only the studies that changed ---
+
+
+class Answer(io.BytesIO):
+    """A 200 answer with headers (Last_Modified=... for Last-Modified)."""
+
+    def __init__(self, body: bytes = b"", **headers):
+        super().__init__(body)
+        self.headers = {name.replace("_", "-"): value for name, value in headers.items()}
+
+
+MONDAY = "Mon, 30 Nov 2026 10:00:00 GMT"
+FRIDAY = "Fri, 04 Dec 2026 21:41:00 GMT"
+
+
+def test_a_whole_study_comes_with_its_date(monkeypatch):
+    FakeLichess(monkeypatch, [Answer(b'[Event "x"]', Last_Modified=MONDAY), b'[Event "y"]', b'[Event "z"]'])
+    assert lichess_api.fetch_study("abcdefgh") == ('[Event "x"]', MONDAY)
+    assert lichess_api.fetch_study("abcdefgh", "ijklmnop") == ('[Event "y"]', "")  # a chapter: undated
+    assert lichess_api.fetch_study_pgn("abcdefgh") == '[Event "z"]'
+
+
+def test_the_date_of_a_study_downloads_nothing(monkeypatch):
+    fake = FakeLichess(monkeypatch, [Answer(Last_Modified=FRIDAY)])
+    assert lichess_api.study_last_modified("abcdefgh", token="lip_x") == FRIDAY
+    req = fake.requests[0][0]
+    assert req.get_method() == "HEAD" and req.full_url == f"{lichess_api.API}/study/abcdefgh.pgn"
+    assert req.get_header("Authorization") == "Bearer lip_x"
+    assert fake.sleeps == []  # it takes no download slot: no pause after a download
+
+
+@pytest.mark.parametrize(
+    "current,known,changed",
+    [
+        (FRIDAY, MONDAY, True),
+        (MONDAY, MONDAY, False),
+        (MONDAY, FRIDAY, False),
+        ("", MONDAY, True),
+        (FRIDAY, "", True),
+        ("not a date", MONDAY, True),
+        ("Fri, 04 Dec 2026 21:41:00 -0000", MONDAY, True),  # no zone against GMT: can't tell
+    ],
+)
+def test_changed_since(current, known, changed):
+    assert lichess_api.changed_since(current, known) is changed
+
+
+def test_an_unchanged_study_is_not_downloaded_again(monkeypatch):
+    fake = FakeLichess(monkeypatch, [Answer(Last_Modified=MONDAY)])
+    assert lichess_api.fetch_if_changed("abcdefgh", MONDAY) == (None, MONDAY)
+    assert [req.get_method() for req, _ in fake.requests] == ["HEAD"]
+
+
+def test_a_changed_study_is_downloaded(monkeypatch):
+    fake = FakeLichess(monkeypatch, [Answer(Last_Modified=FRIDAY), Answer(b"pgn", Last_Modified=FRIDAY)])
+    assert lichess_api.fetch_if_changed("abcdefgh", MONDAY) == ("pgn", FRIDAY)
+    assert [req.get_method() for req, _ in fake.requests] == ["HEAD", "GET"]
+
+
+def test_a_study_never_dated_is_downloaded_without_asking(monkeypatch):
+    fake = FakeLichess(monkeypatch, [Answer(b"pgn", Last_Modified=FRIDAY), Answer(), Answer(b"again")])
+    assert lichess_api.fetch_if_changed("abcdefgh") == ("pgn", FRIDAY)
+    assert [req.get_method() for req, _ in fake.requests] == ["GET"]
+    # Lichess doesn't date it now: downloaded, to be safe
+    assert lichess_api.fetch_if_changed("abcdefgh", MONDAY) == ("again", "")
+
+
+def test_whole_studies_of_chapter_links():
+    links = lichess_api.parse_study_urls(
+        "https://lichess.org/study/aaaaaaaa/c1c1c1c1 lichess.org/study/bbbbbbbb "
+        "https://lichess.org/study/aaaaaaaa/c2c2c2c2"
+    )
+    assert lichess_api.whole_studies(links) == [("aaaaaaaa", None), ("bbbbbbbb", None)]
+
+
+# --- Notes of a thousand studies, with one query ---
+
+
+def study_notes_col(notes):
+    queries = []
+
+    def all_(sql, *args):
+        queries.append((sql, args))
+        return [row[: sql.count(",") + 1] for row in notes]
+
+    return types.SimpleNamespace(db=types.SimpleNamespace(all=all_)), queries
+
+
+def test_removed_chapters_of_many_studies_with_one_query(anki_ops):
+    url = "https://lichess.org/study/{}/{}"
+    col, queries = study_notes_col(
+        [
+            (1, " lichess::study::AbCdEfGh ", f"[ChapterURL &quot;{url.format('AbCdEfGh', 'Chapter1')}&quot;]\x1fx"),
+            (2, " lichess::study::abcdefgh::lines ", url.format("AbCdEfGh", "Removed1")),  # tag under it, any case
+            (3, " lichess::study::IjKlMnOp ", url.format("AbCdEfGh", "Removed2")),  # tagged with another study
+            (4, " leech lichess::study::IjKlMnOp ", url.format("IjKlMnOp", "Gone0001")),
+            (5, " lichess::study::QrStUvWx ", url.format("QrStUvWx", "Gone0002")),  # a study not asked about
+            (6, " lichess::study::AbCdEfGh ", "no chapter link"),
+        ]
+    )
+    chapters = {"AbCdEfGh": {"Chapter1"}, "IjKlMnOp": {"Chapter2"}}
+    assert anki_ops.removed_chapter_notes_of(col, chapters) == {"AbCdEfGh": [2], "IjKlMnOp": [4]}
+    assert len(queries) == 1
+    assert anki_ops.removed_chapter_notes(col, "IjKlMnOp", {"Gone0001"}) == []
+    assert anki_ops.removed_chapter_notes_of(col, {}) == {} and len(queries) == 2
+
+
+def test_when_each_study_was_imported_with_one_query(anki_ops):
+    col, queries = study_notes_col(
+        [
+            (10, " lichess::study::AbCdEfGh ", ""),
+            (30, " lichess::study::abcdefgh::lines other ", ""),
+            (20, " lichess::study::IjKlMnOp lichess::study::AbCdEfGh ", ""),
+        ]
+    )
+    assert anki_ops.studies_imported_at(col) == {"abcdefgh": 30, "ijklmnop": 20}
+    assert len(queries) == 1
+
+
+def test_study_decks_in_collection_with_one_query(anki_ops):
+    queries = []
+    rows = [
+        (" lichess::study::AbCdEfGh ", 1),
+        (" lichess::study::abcdefgh::lines ", 2),
+        (" lichess::study::AbCdEfGh ", 2),
+        (" xlichess::study::AbCdEfGh ", 3),
+        (" lichess::study::IjKlMnOp ", 4),
+    ]
+    deck_names = {
+        1: "Xadrez::Velho::Táticas",
+        2: "Xadrez::Curso::Aula 1::Linhas de abertura",
+        3: "Errado",
+        4: "Xadrez::Curso::Aula 2::Táticas",
+    }
+
+    def all_(sql, *args):
+        queries.append((sql, args))
+        return rows
+
+    col = types.SimpleNamespace(
+        db=types.SimpleNamespace(all=all_),
+        decks=types.SimpleNamespace(name=deck_names.__getitem__, by_name=lambda name: None),
+    )
+    found = anki_ops.study_decks_in_collection(col)
+    assert found == {"abcdefgh": "Xadrez::Curso::Aula 1", "ijklmnop": "Xadrez::Curso::Aula 2"}
+    assert len(queries) == 1
+    assert anki_ops.linked_study_deck(col, "AbCdEfGh", {"AbCdEfGh": "Xadrez::Outro"}, found) == "Xadrez::Curso::Aula 1"
+    assert anki_ops.linked_study_deck(col, "NewStudy", {"NewStudy": "Xadrez::Da Lista"}, found) == "Xadrez::Da Lista"
 
 
 def test_check_token(monkeypatch):

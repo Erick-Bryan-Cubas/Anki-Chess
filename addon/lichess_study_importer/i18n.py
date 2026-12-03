@@ -320,18 +320,119 @@ STRINGS: dict[str, dict[str, str]] = {
         "user_studies.loading": "Loading the studies…",
         "user_studies.found": "{count} studies. Check the ones to load.",
         "user_studies.none": "No studies found.",
-        "user_studies.private_hint": "Private studies are listed with your token (study:read scope).",
+        "user_studies.private_hint": (
+            "Lichess lists unlisted and private studies only to their owner: your own, with your "
+            "token (study:read scope). Other people's studies are loaded by their links."
+        ),
+        "user_studies.filter": "Filter the studies",
+        "user_studies.mark_all": "Check all",
+        "user_studies.unmark_all": "Uncheck all",
+        "user_studies.marked": "{marked} of {count} studies checked.",
+        "study.whole_studies": (
+            "Links that open a single chapter: {count} of {total}. Load their whole studies?\n\n"
+            "Yes: every chapter of each study. No: only the chapters of the links."
+        ),
+        "study.download_stopped": "Stopped: {done} of {total} studies downloaded.",
+        "study.stop_download": "Stop",
+        "list.more": "… and {count} more",
+        "source.deck_list": "Deck names from a list…",
+        "deck_list.file_title": "Deck names from a list",
+        "deck_list.file_filter": "Study lists (*.json);;All files (*)",
+        "deck_list.read_failed": "Couldn't read the list: {error}",
+        "deck_list.not_object": (
+            "The list must be a JSON object of deck names and study links, such as "
+            '"Course::Lesson": "https://lichess.org/study/…".'
+        ),
+        "deck_list.none": (
+            "The list has no Lichess study link. It is a JSON object of deck names (levels "
+            'separated by "::") and study links, one or a list of them, such as '
+            '"Course::Lesson": "https://lichess.org/study/…".'
+        ),
+        "deck_list.done": "The decks of {count} studies are named after the list, under {root}.",
+        "deck_list.ignored": "Left out, without a study link:\n{names}",
+        "deck_list.loaded": "The studies loaded now already use these names.",
+        "deck_list.load_hint": (
+            "To import them, download them from Lichess or open their .pgn files (Open .pgn file): "
+            "their chapters go to these decks."
+        ),
+        "deck_list.download": "Download {count} studies",
+        "deck_list.batch_import": "Batch import ({count} studies)…",
+        "source.batch_import": "Batch import…",
+        "batch.title": "Batch study import",
+        "batch.intro": (
+            "Bulk imports are downloaded and saved to Anki in batches, without loading every "
+            "chapter into the preview table."
+        ),
+        "batch.source_links": "{count} Lichess studies queued from links.",
+        "batch.source_files": "{count} local .pgn files queued.",
+        "batch.source_empty": "Paste study links below, open .pgn files, or load a JSON deck list.",
+        "batch.links_placeholder": "Paste Lichess study links or IDs (one per line or separated by spaces)…",
+        "batch.pick_files": "Open .pgn files…",
+        "batch.pick_deck_list": "Deck list (.json)…",
+        "batch.concurrency_token": "Lichess token active: up to {workers} concurrent study downloads.",
+        "batch.concurrency_anon": (
+            "No Lichess token: 1 download at a time. Add a token to download up to 3 in parallel."
+        ),
+        "batch.concurrency_files": "Local files: read and imported directly in batches.",
+        "batch.add_token": "Add token…",
+        "batch.token_reason": (
+            "With your Lichess token, batch imports download up to 3 studies at a time and can "
+            "access private studies."
+        ),
+        "batch.batch_size": "Studies per batch:",
+        "batch.batch_size_tip": (
+            "Each batch is saved to Anki as soon as it finishes, keeping memory use low and "
+            "preserving progress if you stop."
+        ),
+        "batch.skip_imported": "Skip studies already in the collection",
+        "batch.skip_imported_tip": (
+            "Studies already imported (tag lichess::study::<id>) are skipped before downloading, "
+            "making pause and resume fast."
+        ),
+        "batch.whole_studies": "Load whole studies ({count} of {total} links point to a chapter)",
+        "batch.start": "Start batch import",
+        "batch.stop": "Stop",
+        "batch.stopping": "Stopping after the current batch finishes…",
+        "batch.resume": "Resume ({count} left)",
+        "batch.retry_failed": "Retry failed ({count})",
+        "batch.browse": "Show notes in Browser",
+        "batch.no_items": "Add study links, .pgn files, or a JSON deck list first.",
+        "batch.fetching": "Batch {batch}/{total_batches} · downloading {count} studies ({workers} at a time)… {done}/{total}",
+        "batch.reading_files": "Batch {batch}/{total_batches} · reading {count} files… {done}/{total}",
+        "batch.committing": "Batch {batch}/{total_batches} · saving {count} studies to Anki…",
+        "batch.counts": (
+            "Processed: {done}/{total} · Created: {created} · Updated: {updated} · "
+            "Up to date: {unchanged} · Skipped studies: {skipped_studies} · Errors: {errors}"
+        ),
+        "batch.log_skipped_preflight": "Skipped {count} studies already in the collection before downloading.",
+        "batch.log_batch_done": (
+            "Batch {batch}/{total_batches}: {studies} studies saved (+{created} new, {updated} updated, "
+            "{unchanged} up to date)."
+        ),
+        "batch.log_error": "Error · {name}: {error}",
+        "batch.done_ok": "Batch import finished: {created} created, {updated} updated, {unchanged} up to date.",
+        "batch.done_stopped": "Stopped after saving completed batches ({pending} studies left).",
+        "batch.done_rate_limited": (
+            "Paused: Lichess rate limit reached ({pending} studies left). Try resuming in a moment."
+        ),
+        "batch.done_all_skipped": "All {count} studies are already in your collection.",
+        "batch.undo": "Batch import studies ({batch}/{total_batches})",
+        "batch.close_running": "Wait for the current batch to finish stopping before closing.",
         "menu.update_studies": "Update imported Lichess studies",
         "menu.update_studies_tip": (
-            "Downloads them again: the chapters changed on Lichess are updated, and the ones "
-            "added since you imported the study are imported (full games only with Include "
-            "full games)."
+            "Downloads the ones that changed on Lichess since the last update: the chapters "
+            "changed are updated, and the ones added since you imported the study are imported "
+            "(full games only with Include full games)."
         ),
         "menu.import_studies": "Import Lichess studies",
         "menu.import_studies_tip": "The import window, at Studies: a link, your studies, a .pgn file.",
         "update.none": "No imported Lichess study in the collection.",
-        "update.progress": "Downloading the imported studies… {done} of {total}",
+        "update.progress": "Checking the imported studies… {done} of {total}",
         "update.summary": "{studies} of {total} studies checked: {updated} notes updated, {unchanged} already up to date.",
+        "update.not_changed": (
+            "{count} studies unchanged on Lichess since the last update, not downloaded again. "
+            "To download one anyway, load it in the import window."
+        ),
         "update.removed": "{count} notes come from chapters no longer in their study (see the tag lichess::study::<id>).",
         "update.added": "Chapters added on Lichess since the import, now imported:\n{studies}",
         "update.new_chapters": "Chapters left out of your collection:\n{studies}",
@@ -558,7 +659,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "token.save_specific": "Save token",
         "token.change": "Change…",
         "token.reason_private": "Private studies and the download limit by account use your token. Once it's saved, the studies load again.",
-        "window.update_tip": "Download again every Lichess study already in your collection and update the notes whose chapter changed.",
+        "window.update_tip": (
+            "Download again the Lichess studies already in your collection that changed since the "
+            "last update, and update the notes whose chapter changed."
+        ),
         "source.more": "More sources",
         "token.create": "Create a token on Lichess",
         "token.create_tip": "Opens Lichess' token page with the study:read and puzzle:read scopes checked.",
@@ -972,18 +1076,120 @@ STRINGS: dict[str, dict[str, str]] = {
         "user_studies.loading": "Carregando os estudos…",
         "user_studies.found": "{count} estudos. Marque os que quer carregar.",
         "user_studies.none": "Nenhum estudo encontrado.",
-        "user_studies.private_hint": "Estudos privados aparecem com o seu token (escopo study:read).",
+        "user_studies.private_hint": (
+            "O Lichess só lista estudos não listados e privados para o dono: os seus, com o seu "
+            "token (escopo study:read). Os estudos de outras pessoas são carregados pelos links."
+        ),
+        "user_studies.filter": "Filtrar os estudos",
+        "user_studies.mark_all": "Marcar todos",
+        "user_studies.unmark_all": "Desmarcar todos",
+        "user_studies.marked": "{marked} de {count} estudos marcados.",
+        "study.whole_studies": (
+            "Links que abrem um só capítulo: {count} de {total}. Carregar os estudos inteiros?\n\n"
+            "Sim: todos os capítulos de cada estudo. Não: só os capítulos dos links."
+        ),
+        "study.download_stopped": "Parado: {done} de {total} estudos baixados.",
+        "study.stop_download": "Parar",
+        "list.more": "… e mais {count}",
+        "source.deck_list": "Nomes dos baralhos de uma lista…",
+        "deck_list.file_title": "Nomes dos baralhos de uma lista",
+        "deck_list.file_filter": "Listas de estudos (*.json);;Todos (*)",
+        "deck_list.read_failed": "Não foi possível ler a lista: {error}",
+        "deck_list.not_object": (
+            "A lista deve ser um objeto JSON de nomes de baralho e links de estudo, como "
+            '"Curso::Aula": "https://lichess.org/study/…".'
+        ),
+        "deck_list.none": (
+            "A lista não tem nenhum link de estudo do Lichess. Ela é um objeto JSON de nomes de "
+            'baralho (níveis separados por "::") e links de estudo, um ou uma lista deles, como '
+            '"Curso::Aula": "https://lichess.org/study/…".'
+        ),
+        "deck_list.done": "Os baralhos de {count} estudos têm agora os nomes da lista, dentro de {root}.",
+        "deck_list.ignored": "Ficaram de fora, sem link de estudo:\n{names}",
+        "deck_list.loaded": "Os estudos carregados agora já usam esses nomes.",
+        "deck_list.load_hint": (
+            "Para importá-los, baixe-os do Lichess ou abra os arquivos .pgn deles (Abrir arquivo .pgn): "
+            "os capítulos vão para esses baralhos."
+        ),
+        "deck_list.download": "Baixar {count} estudos",
+        "deck_list.batch_import": "Importar em lote ({count} estudos)…",
+        "source.batch_import": "Importação em lote…",
+        "batch.title": "Importação de estudos em lote",
+        "batch.intro": (
+            "Importações em massa são baixadas e salvas no Anki em lotes, sem carregar todos os "
+            "capítulos na tabela de pré-visualização."
+        ),
+        "batch.source_links": "{count} estudos do Lichess na fila por links.",
+        "batch.source_files": "{count} arquivos .pgn locais na fila.",
+        "batch.source_empty": "Cole links de estudos abaixo, abra arquivos .pgn ou carregue uma lista de baralhos (.json).",
+        "batch.links_placeholder": "Cole links ou IDs de estudos do Lichess (um por linha ou separados por espaço)…",
+        "batch.pick_files": "Abrir arquivos .pgn…",
+        "batch.pick_deck_list": "Lista de baralhos (.json)…",
+        "batch.concurrency_token": "Token do Lichess ativo: até {workers} downloads de estudos simultâneos.",
+        "batch.concurrency_anon": (
+            "Sem token do Lichess: 1 download por vez. Adicione um token para baixar até 3 em paralelo."
+        ),
+        "batch.concurrency_files": "Arquivos locais: lidos e importados diretamente em lotes.",
+        "batch.add_token": "Adicionar token…",
+        "batch.token_reason": (
+            "Com o seu token do Lichess, a importação em lote baixa até 3 estudos em paralelo e "
+            "acessa estudos privados."
+        ),
+        "batch.batch_size": "Estudos por lote:",
+        "batch.batch_size_tip": (
+            "Cada lote é salvo no Anki assim que termina, mantendo baixo uso de memória e "
+            "preservando o progresso se você parar."
+        ),
+        "batch.skip_imported": "Pular estudos já importados na coleção",
+        "batch.skip_imported_tip": (
+            "Estudos já importados (tag lichess::study::<id>) são pulados antes do download, "
+            "tornando pausar e retomar rápido."
+        ),
+        "batch.whole_studies": "Carregar estudos inteiros ({count} de {total} links apontam para um capítulo)",
+        "batch.start": "Iniciar importação em lote",
+        "batch.stop": "Parar",
+        "batch.stopping": "Parando após concluir o lote atual…",
+        "batch.resume": "Continuar ({count} restantes)",
+        "batch.retry_failed": "Tentar falhas novamente ({count})",
+        "batch.browse": "Ver notas no Navegador",
+        "batch.no_items": "Adicione links de estudos, arquivos .pgn ou uma lista JSON primeiro.",
+        "batch.fetching": "Lote {batch}/{total_batches} · baixando {count} estudos ({workers} por vez)… {done}/{total}",
+        "batch.reading_files": "Lote {batch}/{total_batches} · lendo {count} arquivos… {done}/{total}",
+        "batch.committing": "Lote {batch}/{total_batches} · salvando {count} estudos no Anki…",
+        "batch.counts": (
+            "Processados: {done}/{total} · Criadas: {created} · Atualizadas: {updated} · "
+            "Em dia: {unchanged} · Estudos pulados: {skipped_studies} · Erros: {errors}"
+        ),
+        "batch.log_skipped_preflight": "Pulados {count} estudos que já estavam na coleção antes do download.",
+        "batch.log_batch_done": (
+            "Lote {batch}/{total_batches}: {studies} estudos salvos (+{created} novas, {updated} atualizadas, "
+            "{unchanged} em dia)."
+        ),
+        "batch.log_error": "Erro · {name}: {error}",
+        "batch.done_ok": "Importação em lote concluída: {created} criadas, {updated} atualizadas, {unchanged} em dia.",
+        "batch.done_stopped": "Parado após salvar os lotes concluídos ({pending} estudos restantes).",
+        "batch.done_rate_limited": (
+            "Pausado: limite de requisições do Lichess atingido ({pending} estudos restantes). "
+            "Tente continuar em instantes."
+        ),
+        "batch.done_all_skipped": "Todos os {count} estudos já estão na sua coleção.",
+        "batch.undo": "Importação em lote ({batch}/{total_batches})",
+        "batch.close_running": "Aguarde o lote atual terminar de parar antes de fechar.",
         "menu.update_studies": "Atualizar estudos importados do Lichess",
         "menu.update_studies_tip": (
-            "Baixa-os de novo: os capítulos alterados no Lichess são atualizados, e os criados "
-            "depois da importação do estudo são importados (partidas completas só com Incluir "
-            "partidas completas)."
+            "Baixa os que mudaram no Lichess desde a última atualização: os capítulos alterados "
+            "são atualizados, e os criados depois da importação do estudo são importados "
+            "(partidas completas só com Incluir partidas completas)."
         ),
         "menu.import_studies": "Importar estudos do Lichess",
         "menu.import_studies_tip": "A janela de importação, em Estudos: um link, seus estudos, um arquivo .pgn.",
         "update.none": "Nenhum estudo do Lichess importado na coleção.",
-        "update.progress": "Baixando os estudos importados… {done} de {total}",
+        "update.progress": "Verificando os estudos importados… {done} de {total}",
         "update.summary": "{studies} de {total} estudos verificados: {updated} notas atualizadas, {unchanged} já em dia.",
+        "update.not_changed": (
+            "{count} estudos não mudaram no Lichess desde a última atualização e não foram baixados de novo. "
+            "Para baixar um mesmo assim, carregue-o na janela de importação."
+        ),
         "update.removed": "{count} notas são de capítulos que não estão mais no estudo (veja a tag lichess::study::<id>).",
         "update.added": "Capítulos criados no Lichess depois da importação, importados agora:\n{studies}",
         "update.new_chapters": "Capítulos que ficaram fora da sua coleção:\n{studies}",
@@ -1211,7 +1417,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "token.save_specific": "Salvar token",
         "token.change": "Trocar…",
         "token.reason_private": "Estudos privados e o limite de downloads por conta usam o seu token. Depois de salvo, os estudos são carregados de novo.",
-        "window.update_tip": "Baixa de novo todos os estudos do Lichess que já estão na sua coleção e atualiza as notas cujo capítulo mudou.",
+        "window.update_tip": (
+            "Baixa de novo os estudos do Lichess que já estão na sua coleção e mudaram desde a "
+            "última atualização, e atualiza as notas cujo capítulo mudou."
+        ),
         "source.more": "Mais fontes",
         "token.create": "Criar um token no Lichess",
         "token.create_tip": "Abre a página de tokens do Lichess com os escopos study:read e puzzle:read marcados.",
@@ -1354,3 +1563,12 @@ def error_text(e: Exception) -> str:
     if "hint" in params:
         params["hint"] = tr(params["hint"])
     return tr(key, **params)
+
+
+def capped_lines(lines, limit: int = 15) -> str:
+    """The first `limit` lines and how many more: a message about a thousand studies stays readable."""
+    lines = list(lines)
+    shown = lines[:limit]
+    if len(lines) > limit:
+        shown.append(tr("list.more", count=len(lines) - limit))
+    return "\n".join(shown)

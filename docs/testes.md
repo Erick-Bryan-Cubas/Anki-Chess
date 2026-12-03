@@ -37,6 +37,7 @@ Tudo o que os testes geram vai para `reports/` (fora do git).
 | `npm run report:bundle` | build com o treemap do script e os tamanhos | `reports/bundle/treemap.html` |
 | `npm run report` | página com todos os resultados, baseline × atual | `reports/summary.md` |
 | `npm run test:all` | unitários (card e add-on) e end-to-end | – |
+| `npm run anki:teste` | abre um Anki Desktop de teste, sem add-ons (veja "Anki de teste") | – |
 
 `PERF_LABEL` dá nome a uma medição (padrão `latest`); `report` compara `baseline` com `latest`, ou os
 nomes passados: `npx tsx scripts/test/report.ts antes depois`. Para comparar uma mudança, meça com
@@ -73,6 +74,56 @@ Dois perfis de CPU: *desktop* (sem limite) e *mobile* (4x mais lenta, como no De
 
 **Ruído**: duas medições do mesmo build variam até 20–30% (mais no perfil mobile). Só conte com
 diferenças maiores que isso, ou aumente `PERF_RUNS`.
+
+## Anki de teste
+
+Para testar à mão como um usuário (instalar o add-on, importar cartões e revisar), há um Anki
+Desktop de teste, separado do seu:
+
+```sh
+python scripts/anki_teste.py          # ou: npm run anki:teste
+```
+
+- Abre o Anki instalado no computador (`C:\Program Files\Anki` no Windows,
+  `/Applications/Anki.app` no macOS, `anki` no PATH no Linux; ou `--anki CAMINHO` ou a variável
+  `ANKI_EXE`) com uma pasta de dados própria, pela opção `-b` do Anki.
+- A pasta fica em `%USERPROFILE%\AnkiChess-teste` no Windows (fora do OneDrive, do repositório e
+  do `AppData`); `--base PASTA` ou `ANKI_TESTE_BASE` escolhem outra.
+- Começa sem nenhum add-on, num perfil "Teste" já criado (sem as perguntas da primeira
+  abertura), com a sincronização automática e a busca de atualizações desligadas. Não entre na
+  sua conta do AnkiWeb nele, para os cartões de teste não irem para a sua coleção.
+- O que você fizer fica salvo para a próxima vez. `--reset` apaga tudo e começa do zero.
+
+**O seu Anki pessoal fica intocado.** O script recusa, e não abre nada, quando:
+
+- a pasta escolhida é a do seu Anki (`%APPDATA%\Anki2`, `~/Library/Application Support/Anki2`,
+  `~/.local/share/Anki2` ou `ANKI_BASE`), fica dentro dela ou a contém (como a sua pasta de
+  usuário);
+- a pasta já tem arquivos e não foi criada por ele (ele marca as suas com `.ankichess-teste`,
+  e só usa e só apaga com `--reset` pastas com essa marca);
+- há um Anki aberto: um segundo Anki repassa tudo para o primeiro, que abriria o seu perfil.
+  Feche o seu Anki antes. Se não der para conferir, ele também não abre (`--sem-checar-anki`
+  força);
+- no Python da Microsoft Store, a pasta fica no `AppData`: esse Python grava o que põe ali numa
+  cópia que só ele vê, e o Anki abriria uma pasta vazia.
+
+Com o Anki de teste aberto, abrir o Anki pelo menu Iniciar só traz o de teste para a frente,
+pelo mesmo motivo: feche o de teste para voltar ao seu.
+
+| Opção | O que faz |
+|---|---|
+| `--reset` | apaga o Anki de teste antes de abrir |
+| `--addon` | já abre com o add-on de `dist-anki/` instalado (rode `npm run build:addon` antes) |
+| `ARQUIVO` | abre um `.ankiaddon`, `.apkg` ou `.colpkg` (ex.: `dist-anki/anki_chess_companion_fork.ankiaddon` para instalar como o Anki instala) |
+| `--debug` | DevTools dos cartões em `http://localhost:8080` (Chrome), com as marcas `ankichess:*` |
+| `--lang pt_BR` | idioma do Anki num perfil novo |
+| `--info` | mostra o Anki e a pasta usados, sem abrir |
+
+Com o npm, as opções vêm depois de `--`: `npm run anki:teste -- --reset`.
+
+Para instalar o add-on à mão, como um usuário: **Ferramentas → Complementos → Obter complementos**
+com o código `615602402` (a versão do AnkiWeb), ou **Instalar do arquivo…** com o
+`.ankiaddon` gerado por `npm run build:addon`, e reinicie o Anki de teste.
 
 ## Medir no Anki de verdade
 

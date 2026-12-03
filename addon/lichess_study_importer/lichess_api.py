@@ -5,9 +5,14 @@ Pure Python (no aqt imports) so it can be unit tested outside Anki.
 
 Lichess sends one study download at a time per IP (three per account, with a token) and
 frees the slot only once it has sent the whole study, sometimes after the client already
-has it all. A request too close to the last one gets 429 "Please only run 1 request(s) at
-a time", answered at once, so the next ones get it too unless there is a pause: requests
-go one at a time, study downloads a little apart, and a 429 is waited out and tried again.
+has it all. Without a token, a request too close to the last one gets 429 "Please only run
+1 request(s) at a time", so anonymous requests go one at a time, study downloads a little
+apart. With a token, up to three requests run in parallel (bounded by a semaphore), and any
+429 is waited out and tried again.
+
+A study's Last-Modified (sent with its download, or alone by a HEAD request, which takes no
+download slot) tells whether it changed since it was downloaded: the update of hundreds of
+imported studies only downloads the ones that did.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 
 STUDY_URL_RE = re.compile(r"lichess\.org/study/([A-Za-z0-9]{8})(?:/([A-Za-z0-9]{8}))?")
@@ -33,6 +39,9 @@ USER_AGENT = "AnkiChess-StudyImporter"
 # Scopes the add-on uses: private studies, and your puzzle activity
 TOKEN_SCOPES = ("study:read", "puzzle:read")
 
+AUTH_CONCURRENCY = 3  # Lichess: ConcurrencyLimit[UserId](3, "study.download.auth")
+ANON_CONCURRENCY = 1  # Lichess: ConcurrencyLimit[IpAddress](1, "study.download.anon")
+
 STUDY_GAP = 1.0  # seconds from the end of a study download to the next one, without a token
 BUSY_WAITS = (2, 4, 8, 15, 30)  # before each new try while the last download is still running
 QUIET_WAITS = BUSY_WAITS[:3]  # the same, when there is no wait to show them
@@ -43,10 +52,16 @@ ACTIVITY_PROGRESS_EVERY = 20  # puzzles; Lichess sends the activity about 20 a s
 # showing it, and returns False to give up
 Wait = Callable[[float, str], bool]
 
-_lock = threading.Lock()  # one request to Lichess at a time, from every page of the add-on
+_lock = threading.Lock()  # unauthenticated requests: one at a time per IP
+_auth_slots = threading.BoundedSemaphore(AUTH_CONCURRENCY)  # authenticated: up to 3 in parallel
 _last_study = 0.0  # _clock() at the end of the last study download
 _clock = time.monotonic
 _pause = time.sleep
+
+
+def study_concurrency(token: str = "") -> int:
+    """Maximum concurrent study downloads Lichess allows: 3 with a token, 1 without."""
+    return AUTH_CONCURRENCY if (token or "").strip() else ANON_CONCURRENCY
 
 
 class LichessError(Exception):
@@ -82,8 +97,23 @@ def _read_all(resp) -> str:
     return resp.read().decode("utf-8")
 
 
-def _request(req: urllib.request.Request, timeout: int, gap: float, read: Callable[[Any], Any] = _read_all):
+def _last_modified(resp) -> str:
+    headers = getattr(resp, "headers", None)
+    return (headers.get("Last-Modified") if headers is not None else None) or ""
+
+
+def _request(
+    req: urllib.request.Request,
+    timeout: int,
+    gap: float,
+    read: Callable[[Any], Any] = _read_all,
+    authenticated: bool = False,
+):
     global _last_study
+    if authenticated and not gap:
+        with _auth_slots:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return read(resp)
     with _lock:
         if gap:
             _pause(max(0.0, _last_study + gap - _clock()))
@@ -104,6 +134,7 @@ def _get(
     gap: float = 0.0,
     data: bytes | None = None,
     read: Callable[[Any], Any] = _read_all,
+    method: str | None = None,
 ):
     """
     gap: seconds since the last request made with one (study downloads). A 429 is waited
@@ -115,16 +146,17 @@ def _get(
         headers["Accept"] = accept
     if data is not None:
         headers["Content-Type"] = "text/plain"
-    if token.strip():
+    authenticated = bool(token.strip())
+    if authenticated:
         # Personal token: study:read for private studies, puzzle:read for puzzle activity
         headers["Authorization"] = f"Bearer {token.strip()}"
-    req = urllib.request.Request(url, data=data, headers=headers)
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     busy_waits = iter(BUSY_WAITS if wait else QUIET_WAITS)
     rate_tries = 1 if wait else 0
     wait = wait or _sleep
     while True:
         try:
-            return _request(req, timeout, gap, read)
+            return _request(req, timeout, gap, read, authenticated=authenticated)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
                 hint = "error.no_access.token_hint" if token.strip() else "error.no_access.public_hint"
@@ -172,13 +204,22 @@ def parse_study_urls(text: str) -> list[tuple[str, str | None]]:
     return found
 
 
-def fetch_study_pgn(
+def whole_studies(studies: list[tuple[str, str | None]]) -> list[tuple[str, None]]:
+    """The studies of links that point to a chapter, whole, each once."""
+    return [(study_id, None) for study_id in dict.fromkeys(study_id for study_id, _ in studies)]
+
+
+def fetch_study(
     study_id: str,
     chapter_id: str | None = None,
     token: str = "",
     timeout: int = 30,
     wait: Wait | None = None,
-) -> str:
+) -> tuple[str, str]:
+    """
+    (PGN, Last-Modified) of a study, or of one of its chapters: Lichess dates a whole
+    study only ("" for a chapter, or when it doesn't say).
+    """
     path = f"{study_id}/{chapter_id}" if chapter_id else study_id
     # orientation: [Orientation "white"|"black"], the side the chapter is studied from
     return _get(
@@ -188,7 +229,49 @@ def fetch_study_pgn(
         wait=wait,
         # With a token the limit is three downloads at a time, by account: no pause needed
         gap=0.0 if token.strip() else STUDY_GAP,
+        read=lambda resp: (_read_all(resp), _last_modified(resp)),
     )
+
+
+def fetch_study_pgn(
+    study_id: str,
+    chapter_id: str | None = None,
+    token: str = "",
+    timeout: int = 30,
+    wait: Wait | None = None,
+) -> str:
+    return fetch_study(study_id, chapter_id, token, timeout, wait)[0]
+
+
+def study_last_modified(study_id: str, token: str = "", wait: Wait | None = None) -> str:
+    """
+    When the study last changed, as Lichess dates it (Last-Modified, "" when it doesn't):
+    a HEAD request, which downloads nothing and doesn't wait for the download slot.
+    """
+    return _get(f"{API}/study/{study_id}.pgn", token, wait=wait, method="HEAD", read=_last_modified)
+
+
+def changed_since(current: str, known: str) -> bool:
+    """Whether a study dated current (Last-Modified) changed after known; unknown dates: yes."""
+    try:
+        return parsedate_to_datetime(current) > parsedate_to_datetime(known)
+    except (TypeError, ValueError, IndexError):
+        return True
+
+
+def fetch_if_changed(
+    study_id: str, known: str = "", token: str = "", wait: Wait | None = None
+) -> tuple[str | None, str]:
+    """
+    (PGN, Last-Modified) of a study downloaded when it changed after known (its
+    Last-Modified when it was last downloaded); (None, known) when Lichess says it didn't.
+    Without known, or when Lichess doesn't date it, it is downloaded.
+    """
+    if known:
+        current = study_last_modified(study_id, token, wait)
+        if current and not changed_since(current, known):
+            return None, known
+    return fetch_study(study_id, token=token, wait=wait)
 
 
 def fetch_user_studies(username: str, token: str = "") -> list[dict]:

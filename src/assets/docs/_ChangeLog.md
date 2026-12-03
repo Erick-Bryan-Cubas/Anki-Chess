@@ -1,5 +1,14 @@
 ## Changelog
 
+### Version 1.7.5 (Fork)
+
+* **Bulk batch importer**: importing 10 or more studies at once (from links, `.pgn` files, or a JSON deck list — or anytime from **More sources → Batch import…**) now uses a dedicated batch pipeline instead of the interactive chapter table. Downloads run up to **3 in parallel with a Lichess token** (1 without), commit to Anki in configurable batches while saving `Last-Modified` versions, skip already-imported studies before downloading, and support **Stop**, **Resume**, and **Retry failed**.
+* The link field holds over a thousand study links at once (previously truncated near 930), can stop small downloads and keep what arrived, and asks whether to load whole studies when links point to single chapters.
+* **Deck names from a list…** names study decks after a JSON list of deck names and study links, such as course, module and lesson.
+* **Update imported Lichess studies** only downloads studies that changed on Lichess since the last update, skips unnecessary variation/key-move expansion on chapters without expanded notes, and keeps its summary short with hundreds of studies.
+* Eliminated collection freezes and quadratic table refreshes with hundreds of imported studies (single-query lookups for removed chapters, import dates, and study decks).
+* **User's studies…** has a filter, **Check all** and **Uncheck all**.
+
 ### Version 1.7.4 (Fork)
 
 * The import dialog uses a clearer dropdown chevron for its source menus.

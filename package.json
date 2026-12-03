@@ -1,7 +1,7 @@
 {
   "name": "ankichess",
   "private": true,
-  "version": "1.7.4",
+  "version": "1.7.5",
   "type": "module",
   "scripts": {
     "test:e2e": "docker run --rm --network='host' -u $(id -u):$(id -g) -v $(pwd):/work/ -w /work/ mcr.microsoft.com/playwright:v1.58.2-jammy npx playwright test",
@@ -24,6 +24,7 @@
     "test:all": "npm run test:unit:coverage && npm run test:addon:report && npm run test:web",
     "report:bundle": "tsx scripts/setup-stockfish.ts && tsx scripts/test/bundle-report.ts --build",
     "report": "tsx scripts/test/report.ts",
+    "anki:teste": "python scripts/anki_teste.py",
     "capture:ankiweb": "python scripts/capture_ankiweb_screenshots.py",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && npm run check:deps",

@@ -269,9 +269,9 @@ def builds_structures(col, m: dict | None) -> bool:
     return False
 
 
-def structure_side(col, card) -> str | None:
+def structure_side(col, card, nids: list[int] | None = None) -> str | None:
     """The side a structure chapter was imported for (it may have been changed then)."""
-    for nid in find_existing(col, card):
+    for nid in find_existing(col, card) if nids is None else nids:
         side = stored_side(col.get_note(nid).fields[0])
         if side:
             return side
@@ -375,6 +375,7 @@ class ExistingNotes:
 
     def __init__(self, col):
         self._by_id: dict[str, list[int]] = {}
+        self._expanded: dict[str, set[str]] = {}  # "/var/" or "/move/" -> base dedupe_keys (lowercase)
         self._legacy: list[tuple[int, str]] = []  # (note, its PGN in lowercase): no id in it
         with_id = col.find_notes(f'"PGN:*{ID_TAG}*"')
         legacy = col.find_notes(f'"PGN:_*" -"PGN:*{ID_TAG}*"')
@@ -393,8 +394,16 @@ class ExistingNotes:
             if nid in tagged:
                 for key in {k.lower() for k in ID_VALUE_RE.findall(pgn)}:
                     self._by_id.setdefault(key, []).append(nid)
+                    for marker in ("/var/", "/move/"):
+                        if marker in key:
+                            self._expanded.setdefault(marker, set()).add(key.rsplit(marker, 1)[0])
             else:
                 self._legacy.append((nid, pgn.lower()))
+
+    def has_expanded(self, card, kind: str) -> bool:
+        """Whether the collection has expanded cards ('var' or 'move') of this chapter."""
+        key = card.dedupe_key
+        return bool(key and key.lower() in self._expanded.get(f"/{kind}/", ()))
 
     def find(self, card) -> list[int]:
         """The notes imported from a card, as find_existing finds them."""
@@ -413,14 +422,38 @@ def card_statuses(col, cards, strip_anno: bool) -> list[tuple[str, list[int]]]:
     return [card_status(col, card, strip_anno, existing.find(card)) for card in cards]
 
 
+def _tagged_studies(tags: str) -> set[str]:
+    """The study ids (in lowercase) of a note's tags lichess::study::<id>, or tags under them."""
+    return {
+        tag[len(STUDY_TAG):].split("::")[0].lower() for tag in tags.split() if tag.lower().startswith(STUDY_TAG)
+    }
+
+
+def removed_chapter_notes_of(col, chapters: dict[str, set[str]]) -> dict[str, list[int]]:
+    """
+    {study id: its notes whose chapter is no longer in it} for several studies (chapters:
+    {study id: the ids of its chapters}), with one query over the notes tagged with a study
+    instead of a search and a note read per study: a thousand studies take a second, not
+    a minute. A note counts for a study when it has the study's tag (as Anki's tag search
+    finds it, ignoring case) and its first chapter link is to the study.
+    """
+    removed: dict[str, list[int]] = {}
+    if not chapters:
+        return removed
+    rows = col.db.all("select id, tags, flds from notes where tags like ? order by id", f"%{STUDY_TAG}%")
+    for nid, tags, flds in rows:
+        m = CHAPTER_URL_RE.search(flds.replace("\x1f", " "))
+        if not m or m.group(1) not in chapters:
+            continue
+        study_id, chapter_id = m.groups()
+        if chapter_id not in chapters[study_id] and study_id.lower() in _tagged_studies(tags):
+            removed.setdefault(study_id, []).append(nid)
+    return removed
+
+
 def removed_chapter_notes(col, study_id: str, chapter_ids: set[str]) -> list[int]:
     """Notes of a study whose chapter is no longer in it."""
-    removed = []
-    for nid in col.find_notes(f'"tag:lichess::study::{_search_text(study_id)}"'):
-        m = CHAPTER_URL_RE.search(" ".join(col.get_note(nid).fields))
-        if m and m.group(1) == study_id and m.group(2) not in chapter_ids:
-            removed.append(nid)
-    return removed
+    return removed_chapter_notes_of(col, {study_id: chapter_ids}).get(study_id, [])
 
 
 def import_chapters(
@@ -456,7 +489,12 @@ def import_chapters(
 
     def deck_id(name: str) -> int:
         if name not in deck_ids:
+            existed = hasattr(col.decks, "by_name") and col.decks.by_name(name) is not None
             deck_ids[name] = col.decks.id(name)
+            if not existed:
+                # Creating many nested decks adds an undo entry per level and can push
+                # undo_pos out of Anki's ~30-op undo queue ("target undo op not found")
+                col.merge_undo_entries(undo_pos)
         return deck_ids[name]
 
     for key in ("created", "updated", "unchanged", "skipped"):
@@ -529,9 +567,11 @@ def import_chapters(
     # custom entry out of Anki's undo queue on large imports
     if to_update:
         col.update_notes(to_update)
-    for did, card_ids in moves.items():
+    for i, (did, card_ids) in enumerate(moves.items(), 1):
         if card_ids:
             col.set_deck(card_ids, did)
+            if i % 8 == 0:
+                col.merge_undo_entries(undo_pos)
     if to_add:
         col.add_notes(to_add)  # sets the ids of the new notes
         nids += [request.note.id for request in to_add]
@@ -551,7 +591,37 @@ def study_deck_in_collection(col, study_id: str) -> str | None:
     return decks.study_deck_of([col.decks.name(did) for did in dids])
 
 
-def linked_study_deck(col, study_id: str | None, study_decks: dict) -> str | None:
+def study_decks_in_collection(col) -> dict[str, str]:
+    """study_deck_in_collection of every study, with one query: {study id in lowercase: deck}."""
+    by_study: dict[str, list[str]] = {}
+    names_by_did: dict[int, str] = {}
+    rows = col.db.all(
+        "select n.tags, case when c.odid then c.odid else c.did end "
+        "from cards c join notes n on c.nid = n.id where n.tags like ? order by c.id",
+        f"%{STUDY_TAG}%",
+    )
+    for tags, did in rows:
+        studies = _tagged_studies(tags)
+        if not studies:
+            continue
+        if did not in names_by_did:
+            names_by_did[did] = col.decks.name(did)
+        name = names_by_did[did]
+        for study_id in studies:
+            by_study.setdefault(study_id, []).append(name)
+    return {
+        study_id: deck
+        for study_id, names in by_study.items()
+        if (deck := decks.study_deck_of(names)) is not None
+    }
+
+
+def linked_study_deck(
+    col,
+    study_id: str | None,
+    study_decks: dict,
+    in_collection: dict[str, str] | None = None,
+) -> str | None:
     """
     A study's deck: the one chosen for it (study_decks, from the config) while it still
     exists, else the deck its notes are in now (decks renamed or moved in Anki are
@@ -562,7 +632,12 @@ def linked_study_deck(col, study_id: str | None, study_decks: dict) -> str | Non
     chosen = study_decks.get(study_id)
     if chosen and col.decks.by_name(chosen):
         return chosen
-    return study_deck_in_collection(col, study_id) or chosen
+    existing = (
+        study_deck_in_collection(col, study_id)
+        if in_collection is None
+        else in_collection.get(study_id.lower())
+    )
+    return existing or chosen
 
 
 def study_imported_at(col, study_id: str) -> int:
@@ -572,6 +647,15 @@ def study_imported_at(col, study_id: str) -> int:
     the ones before it were left out.
     """
     return max(col.find_notes(f'"tag:{STUDY_TAG}{_search_text(study_id)}"'), default=0)
+
+
+def studies_imported_at(col) -> dict[str, int]:
+    """study_imported_at of every study, with one query: {study id in lowercase: ms}."""
+    newest: dict[str, int] = {}
+    for nid, tags in col.db.all("select id, tags from notes where tags like ?", f"%{STUDY_TAG}%"):
+        for study_id in _tagged_studies(tags):
+            newest[study_id] = max(newest.get(study_id, 0), nid)
+    return newest
 
 
 def deck_names(col) -> list[str]:

@@ -12,6 +12,7 @@ combo each.
 from __future__ import annotations
 
 import html
+import json
 import os
 import textwrap
 from typing import Callable
@@ -37,6 +38,7 @@ from aqt.qt import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QMessageBox,
     QPushButton,
     QShortcut,
     QSignalBlocker,
@@ -56,10 +58,11 @@ from aqt.qt import (
 from aqt.studydeck import StudyDeck
 from aqt.utils import askUser, openLink, showWarning, tooltip
 
-from . import anki_ops, chapter_plan, decks
+from . import anki_ops, batch_import, chapter_plan, decks
+from .batch_dialog import BatchImportDialog
 from .chess_lib import read_pgn
-from .i18n import tr
-from .lichess_api import LichessError, fetch_study_pgn, fetch_user_studies, parse_study_urls
+from .i18n import capped_lines, tr
+from .lichess_api import LichessError, fetch_study_pgn, fetch_user_studies, parse_study_urls, whole_studies
 from .pgn_split import (
     COMMAND_RE,
     KIND_EMPTY,
@@ -255,8 +258,28 @@ class UserStudiesDialog(QDialog):
         self.status = QLabel(tr("user_studies.private_hint"))
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        # Hundreds of studies: a filter, and the visible ones checked or unchecked at once
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText(tr("user_studies.filter"))
+        self.filter.setAccessibleName(tr("user_studies.filter"))
+        self.filter.setClearButtonEnabled(True)
+        self.filter.textChanged.connect(self.apply_filter)
+        layout.addWidget(self.filter)
         self.list = QListWidget()
+        self.list.itemChanged.connect(self.show_marked)
         layout.addWidget(self.list, 1)
+        marks = QHBoxLayout()
+        for key, state in (
+            ("user_studies.mark_all", Qt.CheckState.Checked),
+            ("user_studies.unmark_all", Qt.CheckState.Unchecked),
+        ):
+            mark = QPushButton(tr(key))
+            mark.setAutoDefault(False)
+            mark.clicked.connect(lambda _=False, state=state: self.mark_visible(state))
+            marks.addWidget(mark)
+        self.marked = muted_label("")
+        marks.addWidget(self.marked, 1)
+        layout.addLayout(marks)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -280,19 +303,41 @@ class UserStudiesDialog(QDialog):
         ).failure(lambda e: self.status.setText(error_text(e))).without_collection().run_in_background()
 
     def show_studies(self, studies: list[dict]):
-        self.list.clear()
-        for study in studies:
-            item = QListWidgetItem(study.get("name", study["id"]))
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked)
-            item.setData(Qt.ItemDataRole.UserRole, study["id"])
-            item.setToolTip(f"https://lichess.org/study/{study['id']}")
-            self.list.addItem(item)
+        with QSignalBlocker(self.list):
+            self.list.clear()
+            for study in studies:
+                item = QListWidgetItem(study.get("name", study["id"]))
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Unchecked)
+                item.setData(Qt.ItemDataRole.UserRole, study["id"])
+                item.setToolTip(f"https://lichess.org/study/{study['id']}")
+                self.list.addItem(item)
         self.status.setText(tr("user_studies.found", count=len(studies)) if studies else tr("user_studies.none"))
+        self.apply_filter()
+
+    def items(self):
+        return [self.list.item(i) for i in range(self.list.count())]
+
+    def apply_filter(self):
+        words = self.filter.text().casefold().split()
+        for item in self.items():
+            name = item.text().casefold()
+            item.setHidden(not all(word in name for word in words))
+        self.show_marked()
+
+    def mark_visible(self, state: Qt.CheckState):
+        with QSignalBlocker(self.list):
+            for item in self.items():
+                if not item.isHidden():
+                    item.setCheckState(state)
+        self.show_marked()
+
+    def show_marked(self, *_):
+        count = self.list.count()
+        self.marked.setText(tr("user_studies.marked", marked=len(self.selected_ids()), count=count) if count else "")
 
     def selected_ids(self) -> list[str]:
-        items = (self.list.item(i) for i in range(self.list.count()))
-        return [i.data(Qt.ItemDataRole.UserRole) for i in items if i.checkState() == Qt.CheckState.Checked]
+        return [i.data(Qt.ItemDataRole.UserRole) for i in self.items() if i.checkState() == Qt.CheckState.Checked]
 
 
 class StudyImportPage(QWidget):
@@ -323,12 +368,16 @@ class StudyImportPage(QWidget):
 
         # --- Sources: a link, or more sources in a menu ---
         self.url_edit = QLineEdit(urls)
+        # The links of a thousand studies, not the 32 767 characters a field keeps by default
+        self.url_edit.setMaxLength(2**31 - 1)
         self.url_edit.setPlaceholderText(tr("source.url_placeholder"))
         self.url_edit.setAccessibleName(tr("source.study_link"))
         self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self.on_load_url)
         self.url_btn = QPushButton(tr("source.load_url"))
-        self.url_btn.clicked.connect(self.on_load_url)
+        self.url_btn.clicked.connect(self.on_url_button)
+        self.downloading = False
+        self.stop_download = False
         open_file = QPushButton(tr("source.open_file"))
         open_file.clicked.connect(self.on_open_file)
         paste = QPushButton(tr("source.paste"))
@@ -336,6 +385,8 @@ class StudyImportPage(QWidget):
         more = menu_button(tr("source.more"))
         for key, slot in (
             ("source.user_studies", self.on_user_studies),
+            ("source.deck_list", self.on_deck_list),
+            ("source.batch_import", self.on_batch_import),
             ("menu.update_studies", self.on_update_studies),
         ):
             more.menu().addAction(tr(key), slot)
@@ -691,6 +742,10 @@ class StudyImportPage(QWidget):
     def dropEvent(self, event):
         mime = event.mimeData()
         files = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
+        lists = [f for f in files if f.lower().endswith(".json")]
+        if lists:
+            self.load_deck_list(lists[0])
+            return
         if files:
             self.load_files(files)
             return
@@ -710,6 +765,9 @@ class StudyImportPage(QWidget):
             self.load_files(paths)
 
     def load_files(self, paths: list[str]):
+        if batch_import.is_bulk(len(paths)):
+            self.open_batch_import(batch_import.items_from_files(paths))
+            return
         sources = []
         for path in paths:
             try:
@@ -734,30 +792,131 @@ class StudyImportPage(QWidget):
         if ids:
             self.load_urls(" ".join(f"https://lichess.org/study/{i}" for i in ids))
 
+    def on_deck_list(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("deck_list.file_title"),
+            get_config().get("last_dir", ""),
+            tr("deck_list.file_filter"),
+        )
+        if path:
+            update_config({"last_dir": os.path.dirname(path)})
+            self.load_deck_list(path)
+
+    def load_deck_list(self, path: str):
+        """
+        Name the study decks after a list (decks.deck_list): kept in the config, as if typed
+        for each study, so loading the studies later, by link or .pgn file, uses them. The
+        studies loaded now take them at once; with none loaded, they can be downloaded.
+        """
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                found = decks.deck_list(json.load(f), self.root)
+        except (OSError, UnicodeDecodeError, ValueError) as e:
+            showWarning(tr("deck_list.read_failed", error=e), parent=self)
+            return
+        if not found.decks:
+            showWarning(tr("deck_list.none"), parent=self)
+            return
+        study_decks = dict(get_config().get("study_decks", {}))
+        study_decks.update(found.decks)
+        update_config({"study_decks": study_decks})
+        loaded = [study for study in self.studies if study.key in found.decks]
+        for study in loaded:
+            study.deck = found.decks[study.key]
+        if loaded:
+            self.refresh_rows([row for row in self.rows if row.study.key in found.decks])
+            self.on_study_selected(self.study_combo.currentIndex())
+            self.update_plan()
+
+        lines = [tr("deck_list.done", count=len(found.decks), root=self.root)]
+        if found.ignored:
+            lines.append(tr("deck_list.ignored", names=capped_lines(f"• {name}" for name in found.ignored)))
+        lines.append(tr("deck_list.loaded") if loaded else tr("deck_list.load_hint"))
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("deck_list.file_title"))
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText("\n\n".join(lines))
+        is_bulk_list = batch_import.is_bulk(len(found.decks))
+        download_label = tr("deck_list.batch_import" if is_bulk_list else "deck_list.download", count=len(found.decks))
+        download = None if loaded else box.addButton(download_label, QMessageBox.ButtonRole.AcceptRole)
+        close = box.addButton(tr("button.close"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(close)
+        box.exec()
+        if download is not None and box.clickedButton() == download:
+            if is_bulk_list:
+                self.open_batch_import(batch_import.items_from_deck_list(found.decks))
+            else:
+                self.load_urls(" ".join(f"https://lichess.org/study/{study_id}" for study_id in found.decks))
+
+    def on_batch_import(self):
+        self.open_batch_import([])
+
+    def open_batch_import(self, items: list[batch_import.BatchItem]):
+        """Dedicated batch import flow for bulk studies (bypasses the interactive chapter table)."""
+
+        def after_import():
+            self.refresh_deck_names()
+            self.refresh_imported_list()
+
+        dialog = BatchImportDialog(self, items, ask_token=self.ask_token, on_imported=after_import)
+        dialog.exec()
+        if dialog.reopen_for_token is not None and self.ask_token:
+            remaining = dialog.reopen_for_token
+            self.ask_token(tr("batch.token_reason"), lambda: self.open_batch_import(remaining))
+
     def load_urls(self, links: str):
         self.url_edit.setText(links)
-        self.on_load_url()
+        self.load_studies(parse_study_urls(links))
+
+    def on_url_button(self):
+        """Load the links, or, while they download, stop (keeping the studies downloaded)."""
+        if self.downloading:
+            self.stop_download = True
+            self.url_btn.setEnabled(False)
+        else:
+            self.on_load_url()
 
     def on_load_url(self):
-        studies = parse_study_urls(self.url_edit.text())
+        if not self.downloading:
+            self.load_studies(parse_study_urls(self.url_edit.text()))
+
+    def load_studies(self, studies: list[tuple[str, str | None]]):
+        """Download studies (study id, chapter id or None) one after the other, then show them."""
         if not studies:
             showWarning(tr("warn.invalid_url"), parent=self)
             return
+        if batch_import.is_bulk(len(studies)):
+            self.open_batch_import(batch_import.items_from_links(studies, whole=False))
+            return
+        # Links copied from a list of lessons often open a study at one of its chapters
+        chapters = sum(1 for _, chapter_id in studies if chapter_id)
+        if len(studies) > 1 and chapters:
+            if askUser(tr("study.whole_studies", count=chapters, total=len(studies)), parent=self):
+                studies = whole_studies(studies)
         token = lichess_token()
         self.study_label.setText(tr("study.downloading"))
-        self.url_btn.setEnabled(False)
+        self.downloading, self.stop_download = True, False
+        self.url_btn.setText(tr("study.stop_download"))
 
         def fetch_all():
             results = []
             for i, (study_id, chapter_id) in enumerate(studies, 1):
+                if self.stop_download:
+                    break
                 downloading = tr("study.downloading_n", done=i, total=len(studies))
                 mw.taskman.run_on_main(lambda text=downloading: self.study_label.setText(text))
-                # A 429 is waited out, counted down beside the download
-                wait = lichess_waiter(lambda text, d=downloading: self.study_label.setText(f"{d} {text}".strip()))
+                # A 429 is waited out, counted down beside the download; Stop ends the wait
+                wait = lichess_waiter(
+                    lambda text, d=downloading: self.study_label.setText(f"{d} {text}".strip()),
+                    lambda: self.stop_download,
+                )
                 try:
                     text = fetch_study_pgn(study_id, chapter_id, token=token, wait=wait)
                     results.append((text, f"lichess.org/study/{study_id}", chapter_id is None))
                 except LichessError as e:
+                    if e.key == "error.cancelled":
+                        break
                     results.append((e, study_id, False))
                     if e.key == "error.rate_limited":
                         # Still refused after the waits: the next ones would only wait again
@@ -766,6 +925,9 @@ class StudyImportPage(QWidget):
             return results
 
         def on_done(fut):
+            stopped = self.stop_download
+            self.downloading = self.stop_download = False
+            self.url_btn.setText(tr("source.load_url"))
             self.url_btn.setEnabled(True)
             sources, errors, needs_token = [], [], False
             for value, source, complete in fut.result():
@@ -776,17 +938,21 @@ class StudyImportPage(QWidget):
                 else:
                     sources.append((value, source, complete))
             if errors:
-                message = tr("study.load_errors", errors="\n".join(errors))
+                message = tr("study.load_errors", errors=capped_lines(errors))
                 if needs_token and not lichess_token() and self.ask_token:
                     if askUser(f"{message}\n\n{tr('token.offer')}", parent=self):
                         # Loaded again, with the token, once it is saved
-                        self.ask_token(tr("token.reason_private"), self.on_load_url)
+                        self.ask_token(tr("token.reason_private"), lambda: self.load_studies(studies))
                         return
                 else:
                     showWarning(message, parent=self)
+            if stopped:
+                done = tr("study.download_stopped", done=len(sources), total=len(studies))
+                self.study_label.setText(done)
+                tooltip(done, parent=self)
             if sources:
                 self.load_sources(sources)
-            elif errors:
+            elif errors and not stopped:
                 self.study_label.setText(tr("study.download_failed"))
 
         mw.taskman.run_in_background(fetch_all, on_done)
@@ -797,6 +963,8 @@ class StudyImportPage(QWidget):
         study_decks = config.get("study_decks", {})
         chapter_decks = config.get("chapter_decks", {})
         builds_structures = anki_ops.builds_structures(mw.col, self.base)
+        existing: anki_ops.ExistingNotes | None = None
+        collection_decks: dict[str, str] | None = None
         self.studies, self.rows = [], []
         for text, source, complete in sources:
             by_study: dict[str, Study] = {}
@@ -806,12 +974,14 @@ class StudyImportPage(QWidget):
                 if study is None:
                     default = decks.study_deck(ch, self.root, source)
                     key = ch.study_id
+                    if key and collection_decks is None:
+                        collection_decks = anki_ops.study_decks_in_collection(mw.col)
                     study = Study(
                         key=key,
                         name=decks.study_name(ch, source),
                         fallback=source,
                         default_deck=default,
-                        deck=self.linked_deck(key, study_decks) or default,
+                        deck=self.linked_deck(key, study_decks, collection_decks) or default,
                         complete=complete and bool(key),
                     )
                     by_study[group] = study
@@ -821,7 +991,10 @@ class StudyImportPage(QWidget):
                     # You rebuild one side of it: yours, from the chapter's orientation,
                     # or the side chosen when it was imported
                     row.side = ch.player or ch.side_to_move
-                    row.side = anki_ops.structure_side(mw.col, StructureCard(ch, row.side)) or row.side
+                    if existing is None:
+                        existing = anki_ops.ExistingNotes(mw.col)
+                    card = StructureCard(ch, row.side)
+                    row.side = anki_ops.structure_side(mw.col, card, existing.find(card)) or row.side
                     row.note_type = self.structure_type
                     if not builds_structures:
                         row.blocked = "structure.needs_template_tip"
@@ -834,7 +1007,7 @@ class StudyImportPage(QWidget):
             showWarning(tr("warn.no_chapters"), parent=self)
             return
 
-        self.refresh_statuses()
+        self.refresh_statuses(existing)
         include_games = self.include_games.isChecked()
         for row in self.rows:
             wanted = chapter_plan.checked_by_default(row.kind, include_games)
@@ -857,16 +1030,19 @@ class StudyImportPage(QWidget):
         self.populate_table()
 
     @staticmethod
-    def linked_deck(key: str | None, study_decks: dict) -> str | None:
-        return anki_ops.linked_study_deck(mw.col, key, study_decks)
+    def linked_deck(
+        key: str | None, study_decks: dict, in_collection: dict[str, str] | None = None
+    ) -> str | None:
+        return anki_ops.linked_study_deck(mw.col, key, study_decks, in_collection)
 
     def find_removed_chapters(self):
-        """Notes of the loaded studies whose chapter was deleted on Lichess."""
-        self.removed_nids = []
-        for study in self.studies:
-            if study.complete:
-                ids = {r.chapter.chapter_id for r in self.rows if r.study is study}
-                self.removed_nids += anki_ops.removed_chapter_notes(mw.col, study.key, ids)
+        """Notes of the loaded studies whose chapter was deleted on Lichess (one query for all)."""
+        chapters: dict[str, set[str]] = {}
+        for row in self.rows:
+            if row.study.complete:
+                chapters.setdefault(row.study.key, set()).add(row.chapter.chapter_id)
+        removed = anki_ops.removed_chapter_notes_of(mw.col, chapters)
+        self.removed_nids = [nid for nids in removed.values() for nid in nids]
 
     def summary_text(self) -> str:
         counts = {k: sum(r.kind == k for r in self.rows) for k in KIND_KEYS}
@@ -939,9 +1115,9 @@ class StudyImportPage(QWidget):
         found = set(row.card_statuses)
         row.status = found.pop() if len(found) == 1 else "changed"
 
-    def refresh_statuses(self):
+    def refresh_statuses(self, existing: anki_ops.ExistingNotes | None = None):
         # One lookup of the imported notes for all the rows, not a search per card
-        existing = anki_ops.ExistingNotes(mw.col)
+        existing = existing or anki_ops.ExistingNotes(mw.col)
         for row in self.rows:
             self.refresh_status(row, existing)
 
@@ -1097,8 +1273,10 @@ class StudyImportPage(QWidget):
             self._populating = populating
 
     def refresh_rows(self, rows: list[Row] | None = None):
-        for row in rows if rows is not None else self.rows:
-            self.refresh_row(row)
+        targets = None if rows is None else {id(r) for r in rows}
+        for i, row in enumerate(self.rows):
+            if targets is None or id(row) in targets:
+                self.refresh_row(row, i)
 
     def table_row(self, row: Row) -> int:
         return self.rows.index(row)
@@ -1383,13 +1561,13 @@ class StudyImportPage(QWidget):
     # --- Selection ---
 
     def set_checked_rows(self, rows: list[Row], value: bool):
+        targets = {id(r) for r in rows}
+        state = Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
         self._populating = True
-        for row in rows:
-            if row.importable:
+        for i, row in enumerate(self.rows):
+            if row.importable and id(row) in targets:
                 row.checked = value
-                self.table.item(self.table_row(row), COL_CHECK).setCheckState(
-                    Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
-                )
+                self.table.item(i, COL_CHECK).setCheckState(state)
         self._populating = False
         self.update_plan()
 

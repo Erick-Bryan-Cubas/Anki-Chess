@@ -78,3 +78,10 @@ def test_translate_with_params_in_portuguese():
     )
     i18n.set_language("xx")  # unknown -> English
     assert i18n.get_language() == "en"
+
+
+def test_long_lists_are_capped():
+    assert i18n.capped_lines(["a", "b"], 2) == "a\nb"
+    assert i18n.capped_lines(iter(["a", "b", "c", "d"]), 2) == "a\nb\n… and 2 more"
+    i18n.set_language("pt-BR")
+    assert i18n.capped_lines(["a", "b", "c"], 1) == "a\n… e mais 2"

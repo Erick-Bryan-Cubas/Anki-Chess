@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 from .chess_lib import chess, read_pgn
 from .i18n import STRINGS, tr
+from .lichess_api import parse_study_url
 from .openings import follow_book, load_book
 from .pgn_split import KIND_EXERCISE, KIND_GAME, KIND_LINE, KIND_STRUCTURE, Chapter
 from .puzzle_themes import GROUP_OTHER, primary_theme, theme_name
@@ -218,6 +219,43 @@ def study_name(ch: Chapter, fallback_study: str = "") -> str:
 def study_deck(ch: Chapter, root: str, fallback_study: str = "") -> str:
     """<root>::<study>, the deck holding a Lichess study's chapters."""
     return f"{root}::{study_name(ch, fallback_study)}"
+
+
+@dataclass
+class DeckList:
+    """
+    The study decks named by a list: decks {study id: <root>::<name>} and the ids in the
+    list's order, with the names that have no study link (left out).
+    """
+
+    decks: dict[str, str] = field(default_factory=dict)
+    ignored: list[str] = field(default_factory=list)
+
+
+def deck_list(data, root: str) -> DeckList:
+    """
+    Study decks from a list: a JSON object of deck names (levels separated by "::") and
+    study links, one link or a list of them (a lesson of several studies shares its deck),
+    e.g. {"Course::Module::Lesson": "https://lichess.org/study/abcdefgh"}. Decks go under
+    the root unless the name starts with it. Links to a chapter name the study's deck; a
+    study listed twice keeps its first name.
+    """
+    if not isinstance(data, dict):
+        raise ValueError(tr("deck_list.not_object"))
+    result = DeckList()
+    for name, links in data.items():
+        deck = clean_deck_name(str(name))
+        links = links if isinstance(links, list) else [links]
+        parsed = [parse_study_url(link) for link in links if isinstance(link, str)]
+        ids = [p[0] for p in parsed if p]
+        if not deck or not ids:
+            result.ignored.append(str(name))
+            continue
+        if not deck.casefold().startswith(f"{root}::".casefold()):
+            deck = clean_deck_name(f"{root}::{deck}")
+        for study_id in ids:
+            result.decks.setdefault(study_id, deck)
+    return result
 
 
 def puzzle_placement(deck: str, themes: list[str]) -> Placement:

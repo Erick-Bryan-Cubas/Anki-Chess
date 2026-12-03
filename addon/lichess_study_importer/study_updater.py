@@ -11,6 +11,10 @@ removed from Lichess are reported too.
 
 When Lichess limits the downloads (429), each one is waited out and tried again; if it
 still refuses, the studies left are kept for later, with a button to try them again.
+
+Only the studies that changed on Lichess since the last update are downloaded: their
+Last-Modified then is kept (config study_versions), and a HEAD request, which downloads
+nothing, tells whether it moved. A thousand imported studies are checked in minutes.
 """
 
 from __future__ import annotations
@@ -24,25 +28,32 @@ from aqt.qt import QMessageBox
 from aqt.utils import showWarning, tooltip
 
 from . import anki_ops, chapter_plan, decks, expand
-from .i18n import tr
-from .lichess_api import LichessError, fetch_study_pgn
+from .i18n import capped_lines, tr
+from .lichess_api import LichessError, fetch_if_changed
 from .pgn_split import KIND_EMPTY, KIND_STRUCTURE, KIND_UNSUPPORTED, split_games
 from .structures import StructureCard
-from .ui_common import apply_language, error_text, get_config, lichess_token, lichess_waiter
+from .ui_common import apply_language, error_text, get_config, lichess_token, lichess_waiter, update_config
 
 # Lichess still refusing after the waits, or the user stopped: the studies left wait
 LEFT_FOR_LATER = ("error.rate_limited", "error.cancelled")
 
 
-def chapter_cards(ch, strip_anno: bool, col=None) -> list:
+def chapter_cards(ch, strip_anno: bool, col=None, existing=None) -> list:
     """The chapter and the cards that may have been made from it, once each."""
     if ch.kind == KIND_STRUCTURE:
         # Rebuilt from the side it was imported for
         card = StructureCard(ch, ch.player or ch.side_to_move)
-        side = anki_ops.structure_side(col, card) if col is not None else None
+        nids = existing.find(card) if existing is not None else None
+        side = anki_ops.structure_side(col, card, nids) if col is not None else None
         return [StructureCard(ch, side) if side else card]
+    candidates = [ch]
+    # Only expand variations / key moves when the collection actually has such cards for this chapter
+    if existing is None or existing.has_expanded(ch, "var"):
+        candidates += expand.split_variations(ch, strip_anno)
+    if existing is None or existing.has_expanded(ch, "move"):
+        candidates += expand.key_move_cards(ch, strip_anno)
     cards = {}
-    for card in [ch, *expand.split_variations(ch, strip_anno), *expand.key_move_cards(ch, strip_anno)]:
+    for card in candidates:
         cards.setdefault(card.dedupe_key, card)
     return list(cards.values())
 
@@ -69,6 +80,7 @@ class NewChapters:
         self.structures = anki_ops.builds_structures(col, self.base)
         self.models: dict = {}
         self.study_decks_found: dict[str, str] = {}  # study id -> its deck
+        self._collection_decks: dict[str, str] | None = None
 
     def rows(self, study_id: str, ch) -> list | None:
         """
@@ -81,7 +93,11 @@ class NewChapters:
         if kind == KIND_STRUCTURE and not self.structures:
             return None
         if study_id not in self.study_decks_found:
-            linked = anki_ops.linked_study_deck(self.col, study_id, self.study_decks)
+            if self._collection_decks is None:
+                self._collection_decks = anki_ops.study_decks_in_collection(self.col)
+            linked = anki_ops.linked_study_deck(
+                self.col, study_id, self.study_decks, self._collection_decks
+            )
             self.study_decks_found[study_id] = linked or decks.study_deck(ch, self.root)
         rows = []
         for card, mode, placement in chapter_plan.default_cards(
@@ -118,7 +134,10 @@ def update_rows(col, results, strip_anno: bool, report: dict, new: NewChapters |
     new, the chapters added to it on Lichess since it was imported.
     """
     rows = []
-    existing = anki_ops.ExistingNotes(col)  # one lookup for the chapters of every study
+    has_pgn = any(not isinstance(value, LichessError) for _, value in results)
+    existing = anki_ops.ExistingNotes(col) if has_pgn else None  # one lookup for the chapters of every study
+    imported = anki_ops.studies_imported_at(col) if has_pgn else {}  # and one for when each was imported
+    chapter_ids: dict[str, set[str]] = {}
     for study_id, value in results:
         if isinstance(value, LichessError):
             report["errors"].append((study_id, error_text(value)))
@@ -126,13 +145,13 @@ def update_rows(col, results, strip_anno: bool, report: dict, new: NewChapters |
         chapters = split_games(value)
         name = next((c.study_name for c in chapters if c.study_name), study_id)
         report["studies"] += 1
-        imported_at = anki_ops.study_imported_at(col, study_id)
+        imported_at = imported.get(study_id.lower(), 0)
         for ch in chapters:
             if ch.kind in (KIND_EMPTY, KIND_UNSUPPORTED):
                 continue
             try:
                 tags = decks.chapter_tags(ch, decks.suggest_kind(ch))
-                found = [(card, existing.find(card)) for card in chapter_cards(ch, strip_anno, col)]
+                found = [(card, existing.find(card)) for card in chapter_cards(ch, strip_anno, col, existing)]
                 found = [(card, nids) for card, nids in found if nids]
                 added = None
                 if not found and new is not None and imported_at and (ch.created_ms or 0) > imported_at:
@@ -148,8 +167,9 @@ def update_rows(col, results, strip_anno: bool, report: dict, new: NewChapters |
                 report["added"].setdefault(study_id, (name, []))[1].append(ch.name)
             elif not found:
                 report["new"].setdefault(study_id, (name, []))[1].append(ch.name)
-        ids = {c.chapter_id for c in chapters}
-        report["removed"] += len(anki_ops.removed_chapter_notes(col, study_id, ids))
+        chapter_ids[study_id] = {c.chapter_id for c in chapters}
+    removed = anki_ops.removed_chapter_notes_of(col, chapter_ids)
+    report["removed"] += sum(len(nids) for nids in removed.values())
     return rows
 
 
@@ -178,43 +198,65 @@ def update_imported_studies(
         return
     token = lichess_token()
     strip_anno = bool(config.get("strip_anno", True))
+    known = config.get("study_versions", {})  # Last-Modified of each study's last download
     total = len(ids)
 
     def progress(done: int, waiting: str = ""):
-        label = tr("update.progress", done=done, total=total)
-        if waiting:
-            label = f"{label}\n{waiting}\n{tr('lichess.esc_cancels')}"
-        mw.progress.update(label=label, value=done, max=total)
+        lines = (tr("update.progress", done=done, total=total), waiting, tr("lichess.esc_cancels"))
+        mw.progress.update(label="\n".join(line for line in lines if line), value=done, max=total)
 
     def fetch(col):
-        results, left = [], []
+        fetched = Fetched()
         for done, study_id in enumerate(ids):
             if mw.progress.want_cancel():
-                left = ids[done:]
+                fetched.left = ids[done:]
                 break
             mw.taskman.run_on_main(lambda done=done: progress(done))
             wait = lichess_waiter(lambda text, done=done: progress(done, text), mw.progress.want_cancel)
             try:
-                results.append((study_id, fetch_study_pgn(study_id, token=token, wait=wait)))
+                text, version = fetch_if_changed(study_id, known.get(study_id, ""), token=token, wait=wait)
             except LichessError as e:
                 if e.key in LEFT_FOR_LATER:
-                    left = ids[done:]  # untried: they would only wait again
+                    fetched.left = ids[done:]  # untried: they would only wait again
                     break
-                results.append((study_id, e))
-        return results, left
+                fetched.results.append((study_id, e))
+                continue
+            if text is None:
+                fetched.unchanged += 1
+                continue
+            fetched.results.append((study_id, text))
+            if version:
+                fetched.versions[study_id] = version
+        return fetched
 
     QueryOp(
         parent=parent,
         op=fetch,
         success=lambda fetched: apply_updates(
-            *fetched, names, total, strip_anno, parent, open_studies, ask_token, new_chapters or {}
+            fetched, names, total, strip_anno, parent, open_studies, ask_token, new_chapters or {}
         ),
     ).failure(lambda e: showWarning(error_text(e), parent=parent)).with_progress(
         tr("update.progress", done=0, total=total)
     ).without_collection().run_in_background()
 
 
-def apply_updates(results, left, names, total, strip_anno, parent, open_studies, ask_token, new_chapters):
+class Fetched:
+    """What the update downloaded: (study id, PGN or LichessError), the studies left for
+    later, how many hadn't changed, and the Last-Modified of each study downloaded."""
+
+    def __init__(self):
+        self.results: list = []
+        self.left: list[str] = []
+        self.unchanged = 0
+        self.versions: dict[str, str] = {}
+
+
+def bullets(lines) -> str:
+    return capped_lines(f"• {line}" for line in lines)
+
+
+def apply_updates(fetched: Fetched, names, total, strip_anno, parent, open_studies, ask_token, new_chapters):
+    results, left = fetched.results, fetched.left
     report = {"studies": 0, "errors": [], "added": {}, "new": dict(new_chapters), "removed": 0}
     stats = {}
     config = get_config()
@@ -227,37 +269,47 @@ def apply_updates(results, left, names, total, strip_anno, parent, open_studies,
         )
 
     def on_success(_changes):
+        # The studies updated now are only downloaded again once they change on Lichess
+        if fetched.versions:
+            versions = dict(get_config().get("study_versions", {}))
+            versions.update(fetched.versions)
+            update_config({"study_versions": versions})
         lines = [
             tr(
                 "update.summary",
-                studies=report["studies"],
+                studies=report["studies"] + fetched.unchanged,
                 total=total,
                 updated=stats.get("updated", 0),
                 unchanged=stats.get("unchanged", 0),
             )
         ]
+        if fetched.unchanged:
+            lines.append(tr("update.not_changed", count=fetched.unchanged))
         if report["added"]:
-            listed = "\n".join(
-                f"• {name}: {textwrap.shorten(', '.join(chapters), 300, placeholder=' …')}"
+            listed = bullets(
+                f"{name}: {textwrap.shorten(', '.join(chapters), 300, placeholder=' …')}"
                 for name, chapters in report["added"].values()
             )
             lines.append(tr("update.added", studies=listed))
         if report["removed"]:
             lines.append(tr("update.removed", count=report["removed"]))
         if report["errors"]:
-            errors = "\n".join(f"{names.get(i, i)}: {text}" for i, text in report["errors"])
+            errors = capped_lines(f"{names.get(i, i)}: {text}" for i, text in report["errors"])
             lines.append(tr("study.load_errors", errors=errors))
         token = lichess_token()
         if left:
-            lines.append(tr("update.pending", studies="\n".join(f"• {names.get(i, i)}" for i in left)))
+            lines.append(tr("update.pending", studies=bullets(names.get(i, i) for i in left)))
             if not token:
                 lines.append(tr("token.rate_hint"))
         new = report["new"]
         if new:
-            listed = "\n".join(f"• {name}: {len(chapters)}" for name, chapters in new.values())
+            listed = bullets(f"{name}: {len(chapters)}" for name, chapters in new.values())
             lines.append(tr("update.new_chapters", studies=listed))
         show_report("\n\n".join(lines), left, new, not token, parent, open_studies, ask_token)
 
+    if not results:
+        on_success(None)
+        return
     CollectionOp(parent=parent, op=op).success(on_success).run_in_background()
 
 

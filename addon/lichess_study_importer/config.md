@@ -8,8 +8,11 @@
 - **study_decks** / **chapter_decks**: deck names chosen in the import window (the study deck, typed
   or picked with Choose…, and the subdeck of a chapter), by study and by chapter, so that importing
   the study again uses them. A study deck that no longer exists gives way to the deck the study's
-  notes are in. Filled by the window; remove an entry (or use Default names) to go back to the
-  default name.
+  notes are in. Filled by the window, and by **Deck names from a list…** for the studies of a list;
+  remove an entry (or use Default names) to go back to the default name.
+- **study_versions**: when each imported study last changed on Lichess (its `Last-Modified`), as
+  of its last update. **Update imported Lichess studies** downloads only the studies that changed
+  since; remove an entry (or all of them) to download those studies again on the next update.
 - **include_games**: select full-game chapters (no FEN) by default.
 - **split_lines**: one note per variation of the opening lines (each branch from the start to its end).
 - **key_moves**: besides each full game, a "find the move" note for every move marked ! or !!,

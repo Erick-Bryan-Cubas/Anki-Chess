@@ -133,3 +133,30 @@ def test_study_deck_follows_where_its_notes_are():
     assert decks.study_deck_of(["Chess::Minha pasta"]) == "Chess::Minha pasta"
     assert decks.study_deck_of(["Tactics"]) == "Tactics"  # a top-level deck stays
     assert decks.study_deck_of([]) is None
+
+
+def test_deck_names_from_a_list():
+    found = decks.deck_list(
+        {
+            "Curso::Módulo 1::#AP00 - Aula": "https://lichess.org/study/eyXfO8AP/bgST6UP8",
+            "  Curso :: Módulo 1 :: Aula de dois estudos ": ["https://lichess.org/study/aaaaaaaa", "bbbbbbbb"],
+            "xadrez::Já com a raiz": "https://lichess.org/study/cccccccc",
+            "Sem link": "https://lichess.org/@/basso01",
+            "Repetido": "https://lichess.org/study/eyXfO8AP",
+            "": "https://lichess.org/study/dddddddd",
+        },
+        "Xadrez",
+    )
+    lesson = "Xadrez::Curso::Módulo 1::Aula de dois estudos"
+    assert found.decks == {
+        "eyXfO8AP": "Xadrez::Curso::Módulo 1::#AP00 - Aula",  # a chapter link names its study's deck
+        "aaaaaaaa": lesson,
+        "bbbbbbbb": lesson,
+        "cccccccc": "xadrez::Já com a raiz",  # already under the root (names ignore case)
+    }
+    assert found.ignored == ["Sem link", ""]
+
+
+def test_a_deck_list_is_an_object():
+    with pytest.raises(ValueError):
+        decks.deck_list(["https://lichess.org/study/aaaaaaaa"], "Xadrez")
