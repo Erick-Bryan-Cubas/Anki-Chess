@@ -24,7 +24,7 @@ from typing import Callable
 
 from aqt import mw
 from aqt.operations import CollectionOp, QueryOp
-from aqt.qt import QMessageBox
+from aqt.qt import QMessageBox, Qt
 from aqt.utils import showWarning, tooltip
 
 from . import anki_ops, chapter_plan, decks, expand
@@ -319,6 +319,7 @@ def show_report(text: str, left: list[str], new: dict, offer_token: bool, parent
     box.setWindowTitle(tr("menu.update_studies"))
     box.setIcon(QMessageBox.Icon.Warning if left else QMessageBox.Icon.Information)
     box.setText(text)
+    box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     retry = box.addButton(tr("update.retry", count=len(left)), QMessageBox.ButtonRole.AcceptRole) if left else None
     add_token = (
         box.addButton(tr("update.add_token"), QMessageBox.ButtonRole.ActionRole)

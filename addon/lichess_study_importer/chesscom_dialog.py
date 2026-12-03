@@ -16,7 +16,6 @@ from aqt.qt import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -51,9 +50,12 @@ from .pgn_split import MODE_FLIPPED
 from .ui_common import (
     BoardPreview,
     StatusLabel,
+    apply_dialog_palette,
     ask_pgn,
     browse,
+    divider,
     error_text,
+    footer_button,
     get_config,
     lichess_token,
     menu_button,
@@ -62,7 +64,9 @@ from .ui_common import (
     plan_text,
     readonly_item,
     restore_columns,
+    restore_window,
     save_columns,
+    save_window,
     source_row,
     style_primary,
     update_config,
@@ -84,26 +88,38 @@ RECENT_COLUMNS = ("recent.date", "recent.site", "recent.white", "recent.black", 
 class RecentGamesDialog(QDialog):
     """Your latest Chess.com and Lichess games, to pick the one to import."""
 
+    WINDOW_KEY = "ankiChessRecentGames"
+
     def __init__(self, parent, config: dict):
         super().__init__(parent)
+        apply_dialog_palette(self)
         self.setWindowTitle(tr("recent.title"))
-        self.resize(820, 520)
         self.config = config
         self.games: list[recent_games.RecentGame] = []
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
 
         users = QHBoxLayout()
+        users.setSpacing(8)
         self.chesscom_edit = QLineEdit(config.get("chesscom_user") or next(iter(config.get("chesscom_usernames", [])), ""))
         self.chesscom_edit.setPlaceholderText(tr("recent.chesscom_user"))
+        self.chesscom_edit.setClearButtonEnabled(True)
+        self.chesscom_edit.setMinimumHeight(30)
+        self.chesscom_edit.returnPressed.connect(self.on_search)
         self.lichess_edit = QLineEdit(config.get("lichess_user", ""))
         self.lichess_edit.setPlaceholderText(tr("recent.lichess_user"))
-        search = QPushButton(tr("recent.search"))
+        self.lichess_edit.setClearButtonEnabled(True)
+        self.lichess_edit.setMinimumHeight(30)
+        self.lichess_edit.returnPressed.connect(self.on_search)
+        search = footer_button(QPushButton(tr("recent.search")), min_width=80)
         search.clicked.connect(self.on_search)
         for widget in (QLabel("Chess.com:"), self.chesscom_edit, QLabel("Lichess:"), self.lichess_edit, search):
-            users.addWidget(widget)
+            users.addWidget(widget, 1 if isinstance(widget, QLineEdit) else 0)
         layout.addLayout(users)
 
         filters = QHBoxLayout()
+        filters.setSpacing(14)
         self.losses_only = QCheckBox(tr("recent.losses_only"))
         self.analysed_only = QCheckBox(tr("recent.analysed_only"))
         self.analysed_only.setToolTip(tr("recent.analysed_tip"))
@@ -111,29 +127,46 @@ class RecentGamesDialog(QDialog):
             check.toggled.connect(self.apply_filter)
             filters.addWidget(check)
         filters.addStretch(1)
-        self.status = QLabel()
+        self.status = muted_label("")
         filters.addWidget(self.status)
         layout.addLayout(filters)
 
         self.table = QTableWidget(0, len(RECENT_COLUMNS))
         self.table.setHorizontalHeaderLabels([tr(k) for k in RECENT_COLUMNS])
+        self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.itemSelectionChanged.connect(self._update_load)
         self.table.cellDoubleClicked.connect(lambda *_: self.accept())
         layout.addWidget(self.table, 1)
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("recent.load"))
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("button.cancel"))
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        layout.addWidget(divider(self))
+
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        footer.addStretch(1)
+        self.load_btn = footer_button(QPushButton(tr("recent.load")))
+        self.load_btn.clicked.connect(self.accept)
+        style_primary(self.load_btn)
+        cancel = footer_button(QPushButton(tr("button.cancel")))
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(self.load_btn)
+        footer.addWidget(cancel)
+        layout.addLayout(footer)
+
+        self._update_load()
+        restore_window(self, self.WINDOW_KEY, (840, 520))
         if self.chesscom_edit.text() or self.lichess_edit.text():
             self.on_search()
+
+    def _update_load(self):
+        self.load_btn.setEnabled(self.selected_game() is not None)
+
+    def done(self, result: int):
+        save_window(self, self.WINDOW_KEY)
+        super().done(result)
 
     def on_search(self):
         chesscom_user = self.chesscom_edit.text().strip()
@@ -179,7 +212,7 @@ class RecentGamesDialog(QDialog):
                 game.black,
                 outcomes.get(game.outcome, game.result),
                 game.speed,
-                "✓" if game.analysed else "",
+                tr("recent.yes") if game.analysed else "—",
             )
             for col, value in enumerate(values):
                 self.table.setItem(i, col, readonly_item(value, game.url))
@@ -212,6 +245,8 @@ class GameImportPage(QWidget):
         self.root = decks.root_name(self.config.get("deck_root"))
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
 
         # --- Sources ---
         self.url_edit = QLineEdit()

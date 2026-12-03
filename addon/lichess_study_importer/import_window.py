@@ -26,7 +26,17 @@ from .i18n import tr
 from .import_presets import ImportPresetButton
 from .puzzle_dialog import PuzzleImportPage
 from .token_panel import token_events
-from .ui_common import apply_language, error_text, get_config, lichess_token, restore_window, save_window
+from .ui_common import (
+    apply_dialog_palette,
+    apply_language,
+    divider,
+    error_text,
+    footer_button,
+    get_config,
+    lichess_token,
+    restore_window,
+    save_window,
+)
 
 WINDOW_KEY = "ankiChessImport"  # window size and position, kept in the Anki profile
 TAB_STUDIES, TAB_PUZZLES, TAB_GAMES = range(3)
@@ -60,27 +70,30 @@ class CurrentTabWidget(QTabWidget):
 class ImportWindow(QDialog):
     def __init__(self, parent=None, tab: int = TAB_STUDIES, urls: str = ""):
         super().__init__(parent or mw)
+        apply_dialog_palette(self)
         self.setWindowTitle(tr("window.title"))
         # Gone once closed: its pages stop following the token and the puzzle sync
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._after_token: Callable[[], None] | None = None
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
 
         # A collection without an AnkiChess note type can install the bundled template here.
         self.template_bar = QWidget()
         self.template_bar.setObjectName("templateBar")
         self.template_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        # Translucent: it reads on light and dark themes
+        # Subtle Windows InfoBar banner, readable on light and dark themes
         self.template_bar.setStyleSheet(
-            "#templateBar { background: rgba(66, 133, 244, 0.13); border: 1px solid rgba(66, 133, 244, 0.45);"
-            " border-radius: 6px; }"
+            "#templateBar { background: rgba(59, 130, 246, 0.10); border: 1px solid rgba(59, 130, 246, 0.35);"
+            " border-radius: 5px; }"
         )
         bar = QHBoxLayout(self.template_bar)
         bar.setContentsMargins(12, 8, 8, 8)
+        bar.setSpacing(8)
         text = QLabel(tr("template.missing"))
         text.setWordWrap(True)
-        self.install_btn = QPushButton(tr("template.install"))
-        self.install_btn.setAutoDefault(False)
+        self.install_btn = footer_button(QPushButton(tr("template.install")), min_width=0)
         self.install_btn.clicked.connect(self.on_install_template)
         bar.addWidget(text, 1)
         bar.addWidget(self.install_btn)
@@ -92,9 +105,11 @@ class ImportWindow(QDialog):
         self.puzzles.token_panel.dismissed.connect(self.cancel_token_request)
         layout.addWidget(self.tabs, 1)
 
+        layout.addWidget(divider(self))
+
         bottom = QHBoxLayout()
-        close = QPushButton(tr("button.close"))
-        close.setAutoDefault(False)
+        bottom.setSpacing(8)
+        close = footer_button(QPushButton(tr("button.close")))
         close.clicked.connect(self.reject)
         self.presets = ImportPresetButton(self, self.preset_page)
         bottom.addWidget(self.presets)

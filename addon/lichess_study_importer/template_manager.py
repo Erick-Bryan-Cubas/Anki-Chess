@@ -13,7 +13,9 @@ from aqt.webview import AnkiWebView
 
 from . import anki_ops, board_themes, template_install
 from .i18n import error_text, get_language, tr
-from .ui_common import apply_language
+from .ui_common import apply_language, restore_window, save_window
+
+WINDOW_KEY = "ankiChessTemplateManager"
 
 PREFIX = "ankiChessFork:"
 WEB_ASSETS = r"template/collection\.media/_ankiChessFork[\d.]+\.js"
@@ -90,7 +92,7 @@ class TemplateManager(QDialog):
         self.template = template
         self.defaults = anki_ops.template_config(template.front)
         self.setWindowTitle(tr("menu.manage_templates").rstrip("…"))
-        self.resize(900, 680)
+        restore_window(self, WINDOW_KEY, (900, 680))
         self.web = AnkiWebView(self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -182,6 +184,7 @@ class TemplateManager(QDialog):
         return name
 
     def done(self, result: int):
+        save_window(self, WINDOW_KEY)
         self.web.cleanup()
         super().done(result)
 

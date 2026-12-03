@@ -8,7 +8,6 @@ from aqt.qt import (
     QComboBox,
     QDialog,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLineEdit,
     QPushButton,
@@ -21,23 +20,40 @@ from aqt.qt import (
 from . import anki_ops, decks
 from .i18n import resolve_language, tr
 from .token_panel import TokenPanel
-from .ui_common import apply_language, get_config, style_primary, update_config
+from .ui_common import (
+    apply_dialog_palette,
+    apply_language,
+    divider,
+    footer_button,
+    get_config,
+    restore_window,
+    save_window,
+    section_header,
+    style_primary,
+    update_config,
+)
+
+WINDOW_KEY = "ankiChessSettings"
 
 
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent or mw)
         apply_language()
+        apply_dialog_palette(self)
         self.setWindowTitle(tr("settings.title"))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.resize(650, 430)
         config = get_config()
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.general_page(config), tr("settings.general"))
         account = QWidget()
         account_layout = QVBoxLayout(account)
+        account_layout.setContentsMargins(16, 16, 16, 16)
+        account_layout.setSpacing(12)
         self.token_panel = TokenPanel(account, standalone=True)
         account_layout.addWidget(self.token_panel)
         account_layout.addStretch(1)
@@ -45,17 +61,18 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.sync_page(config), tr("settings.sync"))
         layout.addWidget(self.tabs, 1)
 
-        close = QPushButton(tr("button.close"))
-        close.setAutoDefault(False)
-        close.clicked.connect(self.reject)
-        self.save_btn = QPushButton(tr("settings.save"))
-        self.save_btn.setAutoDefault(False)
+        layout.addWidget(divider(self))
+
+        self.save_btn = footer_button(QPushButton(tr("settings.save")))
         self.save_btn.clicked.connect(self.save_preferences)
         style_primary(self.save_btn)
+        close = footer_button(QPushButton(tr("button.close")))
+        close.clicked.connect(self.reject)
         actions = QHBoxLayout()
+        actions.setSpacing(8)
         actions.addStretch(1)
-        actions.addWidget(close)
         actions.addWidget(self.save_btn)
+        actions.addWidget(close)
         layout.addLayout(actions)
 
         self.initial = self.preferences()
@@ -66,13 +83,27 @@ class SettingsDialog(QDialog):
             checkbox.toggled.connect(self.refresh_footer)
         self.tabs.currentChanged.connect(self.refresh_footer)
         self.refresh_footer()
+        restore_window(self, WINDOW_KEY, (600, 360))
+
+    def done(self, result: int):
+        save_window(self, WINDOW_KEY)
+        super().done(result)
 
     def general_page(self, config: dict) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        interface = QGroupBox(tr("settings.interface"))
-        form = QFormLayout(interface)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        form = QFormLayout()
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+
+        form.addRow(section_header(tr("settings.interface")))
         self.language = QComboBox()
+        self.language.setMinimumHeight(30)
         for title, value in (
             (tr("settings.follow_anki"), "auto"), ("Português (Brasil)", "pt-BR"), ("English", "en"),
         ):
@@ -84,16 +115,17 @@ class SettingsDialog(QDialog):
         form.addRow(tr("settings.language"), self.language)
         self.study_shortcut = QCheckBox(tr("settings.study_shortcut"))
         self.study_shortcut.setChecked(bool(config.get("study_buttons", True)))
-        form.addRow(self.study_shortcut)
-        layout.addWidget(interface)
+        form.addRow("", self.study_shortcut)
 
-        importer = QGroupBox(tr("settings.import_defaults"))
-        form = QFormLayout(importer)
+        form.addRow(divider(page))
+        form.addRow(section_header(tr("settings.import_defaults")))
         self.deck_root = QLineEdit(config.get("deck_root") or "")
+        self.deck_root.setMinimumHeight(30)
         self.deck_root.setPlaceholderText(decks.root_name(""))
         self.deck_root.setToolTip(tr("settings.deck_root_tip"))
         form.addRow(tr("settings.deck_root"), self.deck_root)
         self.base_type = QComboBox()
+        self.base_type.setMinimumHeight(30)
         self.base_type.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.base_type.setMinimumContentsLength(18)
         self.base_type.addItem(tr("settings.base_auto"), "")
@@ -107,16 +139,24 @@ class SettingsDialog(QDialog):
         self.base_type.setCurrentIndex(index)
         self.base_type.setToolTip(tr("settings.base_tip"))
         form.addRow(tr("settings.base_type"), self.base_type)
-        layout.addWidget(importer)
+
+        layout.addLayout(form)
         layout.addStretch(1)
         return page
 
     def sync_page(self, config: dict) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        group = QGroupBox(tr("puzzle.section_settings"))
-        form = QFormLayout(group)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        layout.addWidget(section_header(tr("puzzle.section_settings")))
+        form = QFormLayout()
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.sync_mode = QComboBox()
+        self.sync_mode.setMinimumHeight(30)
         self.sync_mode.addItem(tr("puzzle.failed_only"), False)
         self.sync_mode.addItem(tr("puzzle.sync_all"), True)
         self.sync_mode.setCurrentIndex(int(bool(config.get("puzzle_sync_solved", False))))
@@ -132,8 +172,8 @@ class SettingsDialog(QDialog):
             check.setToolTip(tr(tip))
             check.setChecked(bool(config.get(key, True)))
             self.sync_checks[key] = check
-            form.addRow(check)
-        layout.addWidget(group)
+            form.addRow("", check)
+        layout.addLayout(form)
         layout.addStretch(1)
         return page
 

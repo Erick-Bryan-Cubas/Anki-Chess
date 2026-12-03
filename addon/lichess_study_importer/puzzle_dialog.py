@@ -30,9 +30,7 @@ from aqt.qt import (
     QBoxLayout,
     QCheckBox,
     QComboBox,
-    QFrame,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QKeySequence,
     QLabel,
@@ -65,12 +63,13 @@ from .sync_flow import stop_text
 from .token_panel import TokenPanel, token_events
 from .ui_common import (
     BoardPreview,
-    Chip,
     LichessProgress,
     SortKeyItem,
     StatusLabel,
     browse,
+    divider,
     error_text,
+    footer_button,
     get_config,
     lichess_token,
     menu_button,
@@ -81,8 +80,8 @@ from .ui_common import (
     restore_columns,
     result_color,
     save_columns,
+    section_header,
     source_row,
-    style_card,
     style_primary,
     update_config,
 )
@@ -112,8 +111,8 @@ def result_key(card: PuzzleCard) -> str:
 
 
 def result_text(card: PuzzleCard) -> str:
-    """Your result, with the mark of the card's text: ✗ Failed, ✓ Solved."""
-    return {True: f"✓ {tr('puzzle.solved')}", False: f"✗ {tr('puzzle.failed')}"}.get(card.win, "")
+    """Your result: Solved or Failed (coloured by result_color)."""
+    return {True: tr("puzzle.solved"), False: tr("puzzle.failed")}.get(card.win, "")
 
 
 def activity_cards(entries: list[dict]) -> tuple[list[PuzzleCard], int]:
@@ -174,13 +173,17 @@ class PuzzleImportPage(QWidget):
         self.default_deck = f"{root}::{tr('deck.puzzles')}"
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
         self.token_panel = TokenPanel(self)
-        layout.addWidget(self.sources_section())
+        layout.addLayout(self.sources_section())
         layout.addWidget(self.token_panel)
-        layout.addWidget(self.overview())
-        layout.addWidget(self.settings_section())
-        layout.addWidget(self.history_section(), 1)
+        layout.addWidget(divider(self))
+        layout.addLayout(self.overview())
+        layout.addWidget(divider(self))
+        layout.addLayout(self.settings_section())
+        layout.addWidget(divider(self))
+        layout.addLayout(self.history_section(), 1)
         self.add_shortcuts()
         # Without a note type, the window's banner says so above the tabs
         self.update_sync_status()
@@ -201,43 +204,29 @@ class PuzzleImportPage(QWidget):
         check.toggled.connect(lambda _: self.save_options(config_key))
         return check
 
-    def overview(self) -> QFrame:
+    def overview(self) -> QHBoxLayout:
         """Your puzzles in Anki at a glance, and what you do most: sync, train a theme."""
-        card = QFrame()
-        style_card(card)
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 12, 12)
+        row = QHBoxLayout()
         row.setSpacing(12)
 
         text = QVBoxLayout()
-        text.setSpacing(6)
-        title = QLabel(f"<b>{tr('puzzle.overview_title')}</b>")
-        font = title.font()
-        font.setPointSizeF(font.pointSizeF() * 1.15)
-        title.setFont(font)
-        chips = QHBoxLayout()
-        chips.setSpacing(6)
-        self.chip_total = Chip("neutral")
-        self.chip_failed = Chip("failed")
-        self.chip_failed.setToolTip(tr("puzzle.chip_failed_tip"))
-        self.chip_solved = Chip("solved")
-        self.chip_solved.setToolTip(tr("puzzle.chip_solved_tip"))
-        for chip in (self.chip_total, self.chip_failed, self.chip_solved):
-            chips.addWidget(chip)
-        chips.addStretch(1)
+        text.setSpacing(4)
+        title = section_header(tr("puzzle.overview_title"))
+        self.counts_label = QLabel("")
+        self.counts_label.setTextFormat(Qt.TextFormat.RichText)
+        self.counts_label.setWordWrap(True)
         self.sync_status = muted_label("")
         self.sync_status.setWordWrap(True)
         text.addWidget(title)
-        text.addLayout(chips)
+        text.addWidget(self.counts_label)
         text.addWidget(self.sync_status)
         row.addLayout(text, 1)
 
-        btn_themes = QPushButton(tr("puzzle.themes_button"))
+        btn_themes = footer_button(QPushButton(tr("puzzle.themes_button")), min_width=0)
         btn_themes.setToolTip(tr("puzzle.themes_button_tip"))
         btn_themes.clicked.connect(self.on_themes)
-        self.sync_btn = QPushButton(tr("puzzle.sync_now"))
+        self.sync_btn = footer_button(QPushButton(tr("puzzle.sync_now")), min_width=0)
         self.sync_btn.setToolTip(tr("puzzle.sync_now_tip"))
-        self.sync_btn.setAutoDefault(False)
         self.sync_btn.clicked.connect(self.on_sync)
         style_primary(self.sync_btn)
 
@@ -254,16 +243,21 @@ class PuzzleImportPage(QWidget):
 
         for widget in (btn_themes, self.sync_btn, more):
             row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
-        return card
+        return row
 
-    def settings_section(self) -> QGroupBox:
+    def settings_section(self) -> QVBoxLayout:
         """What the sync imports and when, and where the cards go (the sync's and the import's)."""
-        box = QGroupBox(tr("puzzle.section_settings"))
-        grid = QGridLayout(box)
-        grid.setHorizontalSpacing(10)
+        section = QVBoxLayout()
+        section.setSpacing(8)
+        section.addWidget(section_header(tr("puzzle.section_settings")))
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(8)
         grid.setColumnStretch(1, 1)
 
         self.sync_mode = QComboBox()
+        self.sync_mode.setMinimumHeight(30)
         self.sync_mode.addItem(tr("puzzle.failed_only"), True)
         self.sync_mode.addItem(tr("puzzle.sync_all"), False)
         self.sync_mode.setCurrentIndex(1 if self.config.get("puzzle_sync_solved", False) else 0)
@@ -277,11 +271,13 @@ class PuzzleImportPage(QWidget):
             "puzzle.sync_button_check", "puzzle.sync_button_tip", "puzzle_sync_button", True
         )
         sync = QHBoxLayout()
+        sync.setSpacing(14)
         for check in (self.sync_on_open, self.sync_hourly, self.sync_button):
             sync.addWidget(check)
         sync.addStretch(1)
 
         self.deck_edit = QLineEdit(self.config.get("puzzle_deck") or self.default_deck)
+        self.deck_edit.setMinimumHeight(30)
         self.deck_edit.setToolTip(tr("puzzle.deck_tip"))
         self.deck_edit.editingFinished.connect(lambda: self.save_options("puzzle_deck"))
         self.fetch_games = QCheckBox(tr("puzzle.fetch_games"))
@@ -289,8 +285,8 @@ class PuzzleImportPage(QWidget):
         self.fetch_games.setChecked(bool(self.config.get("puzzle_fetch_games", True)))
         self.fetch_games.toggled.connect(lambda _: (self.update_plan(), self.save_options("puzzle_fetch_games")))
         deck = QHBoxLayout()
+        deck.setSpacing(8)
         deck.addWidget(self.deck_edit, 1)
-        deck.addSpacing(8)
         deck.addWidget(self.fetch_games)
         hint = muted_label(tr("puzzle.deck_hint"))
         hint.setWordWrap(True)
@@ -302,14 +298,16 @@ class PuzzleImportPage(QWidget):
         grid.addWidget(QLabel(tr("puzzle.deck_label")), 2, 0)
         grid.addLayout(deck, 2, 1)
         grid.addWidget(hint, 3, 1)
-        return box
+        section.addLayout(grid)
+        return section
 
-    def sources_section(self) -> QGroupBox:
-        box = QGroupBox(tr("puzzle.section_sources"))
-        box_layout = QVBoxLayout(box)
+    def sources_section(self) -> QVBoxLayout:
+        section = QVBoxLayout()
+        section.setSpacing(8)
         history = QWidget()
         history_row = QHBoxLayout(history)
         history_row.setContentsMargins(0, 0, 0, 0)
+        history_row.setSpacing(8)
         self.max_spin = QSpinBox()
         self.max_spin.setAccessibleName(tr("puzzle.history_limit"))
         self.max_spin.setRange(1, MAX_LATEST)
@@ -345,13 +343,13 @@ class PuzzleImportPage(QWidget):
         for widget in (QLabel(tr("puzzle.last")), self.max_spin, self.all_check, btn_activity, btn_reload):
             history_row.addWidget(widget)
         history_row.addStretch(1)
-        box_layout.addWidget(PuzzleSources(links, history))
-        return box
+        section.addWidget(PuzzleSources(links, history))
+        return section
 
-    def history_section(self) -> QGroupBox:
-        box = QGroupBox(tr("puzzle.section_history"))
-        rows = QVBoxLayout(box)
+    def history_section(self) -> QVBoxLayout:
+        rows = QVBoxLayout()
         rows.setSpacing(8)
+        rows.addWidget(section_header(tr("puzzle.section_history")))
 
         # Only while there is something to say: what was loaded or imported
         self.summary = StatusLabel("")
@@ -365,7 +363,7 @@ class PuzzleImportPage(QWidget):
         self.stack.addWidget(self.empty_page())
         self.stack.addWidget(self.list_page())
         rows.addWidget(self.stack, 1)
-        return box
+        return rows
 
     def empty_page(self) -> QWidget:
         page = QWidget()
@@ -546,11 +544,16 @@ class PuzzleImportPage(QWidget):
         col = mw.col
         total, failed, _themes = puzzle_stats(anki_ops.puzzle_tag_strings(col)) if col else (0, 0, {})
         solved = len(col.find_notes(solved_search())) if col and total else 0
-        self.chip_total.setText(tr("puzzle.chip_total", count=total))
-        self.chip_failed.setText(tr("puzzle.chip_failed", count=failed))
-        self.chip_solved.setText(tr("puzzle.chip_solved", count=solved))
-        self.chip_failed.setVisible(failed > 0)
-        self.chip_solved.setVisible(solved > 0)
+        counts = [tr("puzzle.chip_total", count=total)]
+        if failed > 0:
+            c = result_color("failed", self)
+            txt = tr("puzzle.chip_failed", count=failed)
+            counts.append(f'<span style="color: {c.name()};">{txt}</span>' if c is not None else txt)
+        if solved > 0:
+            c = result_color("solved", self)
+            txt = tr("puzzle.chip_solved", count=solved)
+            counts.append(f'<span style="color: {c.name()};">{txt}</span>' if c is not None else txt)
+        self.counts_label.setText(" &middot; ".join(counts))
         parts = [puzzle_sync.last_sync_text()]
         if lichess_token():
             user = get_config().get("lichess_token_user", "")

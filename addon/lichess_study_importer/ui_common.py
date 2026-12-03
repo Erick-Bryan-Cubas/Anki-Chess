@@ -14,25 +14,29 @@ import anki.lang
 import aqt
 from aqt import mw
 from aqt.qt import (
+    QApplication,
     QByteArray,
     QColor,
     QDialog,
-    QDialogButtonBox,
+    QFont,
+    QFontDatabase,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QIcon,
+    QKeySequence,
     QLabel,
     QMenu,
     QPainter,
     QPalette,
-    QPen,
     QPixmap,
     QPlainTextEdit,
     QPointF,
     QPolygonF,
+    QProgressBar,
     QPushButton,
     QRectF,
+    QShortcut,
     Qt,
     QTableWidget,
     QTableWidgetItem,
@@ -147,8 +151,51 @@ def apply_language() -> None:
     set_language(resolve_language(setting, getattr(anki.lang, "current_lang", None)))
 
 
-def is_dark(widget: QWidget) -> bool:
-    return widget.palette().color(QPalette.ColorRole.Window).lightness() < 128
+def is_dark(widget: QWidget | None = None) -> bool:
+    # Read the app palette rather than a styled child widget's translucent background
+    palette = QApplication.palette() if QApplication.instance() else (widget.palette() if widget is not None else QPalette())
+    return palette.color(QPalette.ColorRole.Window).lightness() < 128
+
+
+def link_color(widget: QWidget | None = None) -> str:
+    """High-contrast Windows Fluent link colour (WCAG AAA on light and dark themes)."""
+    return "#60cdff" if is_dark(widget) else "#005fb8"
+
+
+def rich_text(body: str, widget: QWidget | None = None) -> str:
+    """Wrap rich text with theme-safe link styling so links never drop contrast in dark mode."""
+    return f"<style>a {{ color: {link_color(widget)}; text-decoration: none; }}</style>{body}"
+
+
+def apply_dialog_palette(widget: QWidget) -> None:
+    """
+    Harmonize native dialogs with Anki's theme: ensure readable link contrast on both
+    themes and use compact Windows button padding so multi-button rows never clip.
+    """
+    palette = widget.palette()
+    palette.setColor(QPalette.ColorRole.Link, QColor(link_color(widget)))
+    widget.setPalette(palette)
+    widget.setStyleSheet("QPushButton { padding-left: 14px; padding-right: 14px; }")
+
+
+def section_header(text: str) -> QLabel:
+    """Windows Body Strong heading: semibold, sentence case, flush-left."""
+    label = QLabel(text)
+    font = label.font()
+    font.setWeight(QFont.Weight.DemiBold)
+    label.setFont(font)
+    return label
+
+
+def divider(widget: QWidget | None = None) -> QFrame:
+    """Subtle 1px horizontal hairline separating dialog sections without nested boxes."""
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setFrameShadow(QFrame.Shadow.Plain)
+    line.setFixedHeight(1)
+    color = "rgba(255, 255, 255, 0.11)" if is_dark(widget) else "rgba(0, 0, 0, 0.12)"
+    line.setStyleSheet(f"QFrame {{ background: {color}; border: none; }}")
+    return line
 
 
 def status_color(status: str, widget: QWidget) -> QColor | None:
@@ -163,17 +210,15 @@ def paint_status(item: QTableWidgetItem, status: str, widget: QWidget):
     if color is not None:
         item.setForeground(color)
         font = item.font()
-        font.setBold(True)
+        font.setWeight(QFont.Weight.DemiBold)
         item.setFont(font)
 
 
-# A puzzle's result: the red and green of the card's dot, (light theme, dark theme)
+# Semantic status colours (light theme, dark theme) matching Fluent / Anki contrast targets
 RESULT_COLORS = {
-    "failed": ("#c62828", "#ef9a9a"),
-    "solved": ("#2e7d32", "#81c784"),
+    "failed": ("#c42b1c", "#f87171"),
+    "solved": ("#15803d", "#4ade80"),
 }
-# Chip backgrounds (r, g, b), translucent: they read on light and dark themes
-CHIP_TINTS = {"neutral": (127, 127, 127), "failed": (229, 57, 53), "solved": (67, 160, 71)}
 
 
 def result_color(result: str, widget: QWidget) -> QColor | None:
@@ -183,48 +228,77 @@ def result_color(result: str, widget: QWidget) -> QColor | None:
 
 def style_primary(button: QPushButton):
     """
-    The main action of a page: filled with the theme's highlight colour, so it stands
-    out from the other buttons on light and dark themes.
+    Primary dialog action harmonized with Anki's native button geometry (5px radius,
+    standard desktop cursor, guaranteed contrast on both light and dark themes).
     """
-    # The active colours: a button disabled now would give the greyed-out ones
-    palette, active = button.palette(), QPalette.ColorGroup.Active
-    fill = palette.color(active, QPalette.ColorRole.Highlight)
-    text = palette.color(active, QPalette.ColorRole.HighlightedText)
-    muted = palette.color(active, QPalette.ColorRole.PlaceholderText)
+    dark = is_dark(button)
+    bg = "#2652cf" if dark else "#2563eb"
+    hover = "#2f67e1" if dark else "#3b82f6"
+    pressed = "#1e40af" if dark else "#1d4ed8"
+    border = "#1e3a8a" if dark else "#1d4ed8"
+    dis_bg = "rgba(69, 69, 69, 0.50)" if dark else "rgba(214, 214, 214, 0.50)"
+    dis_fg = "#737373" if dark else "#858585"
+    dis_border = "#252525" if dark else "#d4d4d4"
     button.setObjectName("ankiChessPrimary")
+    button.setMinimumHeight(30)
     button.setStyleSheet(
-        f"#ankiChessPrimary {{ background: {fill.name()}; color: {text.name()};"
-        f" border: 1px solid {fill.darker(120).name()}; border-radius: 5px; padding: 4px 16px; font-weight: 600; }}"
-        f" #ankiChessPrimary:hover {{ background: {fill.lighter(112).name()}; }}"
-        f" #ankiChessPrimary:focus {{ border-color: {text.name()}; }}"
-        f" #ankiChessPrimary:pressed {{ background: {fill.darker(112).name()}; }}"
-        f" #ankiChessPrimary:disabled {{ background: transparent; color: {muted.name()};"
-        " border: 1px solid rgba(127, 127, 127, 0.45); }"
+        f"#ankiChessPrimary {{ background: {bg}; color: #ffffff;"
+        f" border: 1px solid {border}; border-radius: 5px; padding: 4px 16px; font-weight: 600; }}"
+        f" #ankiChessPrimary:hover {{ background: {hover}; }}"
+        f" #ankiChessPrimary:focus {{ border: 2px solid #3b82f6; padding: 3px 15px; }}"
+        f" #ankiChessPrimary:pressed {{ background: {pressed}; }}"
+        f" #ankiChessPrimary:disabled {{ background: {dis_bg}; color: {dis_fg};"
+        f" border: 1px solid {dis_border}; font-weight: 400; }}"
     )
 
 
-def style_card(frame: QFrame):
-    """A panel set apart from the page: a light tint and rounded border, on any theme."""
-    frame.setObjectName("ankiChessCard")
-    frame.setStyleSheet(
-        "#ankiChessCard { background: rgba(127, 127, 127, 0.08);"
-        " border: 1px solid rgba(127, 127, 127, 0.28); border-radius: 8px; }"
+def style_danger(button: QPushButton):
+    """Stop / destructive button with restrained Fluent critical styling."""
+    dark = is_dark(button)
+    fg = "#fca5a5" if dark else "#b91c1c"
+    bg = "rgba(248, 113, 113, 0.12)" if dark else "rgba(196, 43, 28, 0.08)"
+    hover = "rgba(248, 113, 113, 0.20)" if dark else "rgba(196, 43, 28, 0.14)"
+    pressed = "rgba(248, 113, 113, 0.28)" if dark else "rgba(196, 43, 28, 0.22)"
+    border = "rgba(248, 113, 113, 0.42)" if dark else "rgba(196, 43, 28, 0.45)"
+    dis_bg = "rgba(69, 69, 69, 0.50)" if dark else "rgba(214, 214, 214, 0.50)"
+    dis_fg = "#737373" if dark else "#858585"
+    dis_border = "#252525" if dark else "#d4d4d4"
+    button.setObjectName("ankiChessDanger")
+    button.setMinimumHeight(30)
+    button.setStyleSheet(
+        f"#ankiChessDanger {{ background: {bg}; color: {fg};"
+        f" border: 1px solid {border}; border-radius: 5px; padding: 4px 16px; font-weight: 600; }}"
+        f" #ankiChessDanger:hover {{ background: {hover}; }}"
+        f" #ankiChessDanger:pressed {{ background: {pressed}; }}"
+        f" #ankiChessDanger:disabled {{ background: {dis_bg}; color: {dis_fg};"
+        f" border: 1px solid {dis_border}; font-weight: 400; }}"
     )
 
 
-class Chip(QLabel):
-    """A count in a rounded tag (127 puzzles, 12 failed), tinted by kind."""
+def style_progress_bar(bar: QProgressBar):
+    """Sleek 6px Windows 11 progress bar (percentage shown cleanly in text above)."""
+    dark = is_dark(bar)
+    track = "rgba(255, 255, 255, 0.12)" if dark else "rgba(0, 0, 0, 0.10)"
+    fill = "#3b82f6" if dark else "#2563eb"
+    bar.setTextVisible(False)
+    bar.setFixedHeight(6)
+    bar.setStyleSheet(
+        f"QProgressBar {{ background: {track}; border: none; border-radius: 3px; }}"
+        f" QProgressBar::chunk {{ background: {fill}; border-radius: 3px; }}"
+    )
 
-    def __init__(self, kind: str = "neutral", parent=None):
-        super().__init__(parent)
-        self.setTextFormat(Qt.TextFormat.RichText)
-        r, g, b = CHIP_TINTS[kind]
-        color = result_color(kind, self)
-        text = f" color: {color.name()};" if color is not None else ""
-        self.setStyleSheet(
-            f"QLabel {{ background: rgba({r}, {g}, {b}, 0.16); border: 1px solid rgba({r}, {g}, {b}, 0.35);"
-            f" border-radius: 8px; padding: 2px 10px;{text} }}"
-        )
+
+def mono_font():
+    return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+
+
+def footer_button(button: QPushButton, min_width: int = 84) -> QPushButton:
+    """Consistent native Windows dialog footer button geometry."""
+    button.setAutoDefault(False)
+    button.setMinimumHeight(30)
+    if min_width:
+        button.setMinimumWidth(min_width)
+    return button
 
 
 def plan_text(statuses: list[str], update: bool) -> str:
@@ -323,6 +397,8 @@ class StatusLabel(QLabel):
         self.setText(text)
 
     def setText(self, text: str) -> None:
+        if text and "<a " in text and "<style>" not in text:
+            text = rich_text(text, self)
         super().setText(text)
         self.setVisible(bool(text))
 
@@ -357,44 +433,13 @@ class SortKeyItem(QTableWidgetItem):
 # --- Dialogs and widgets ---
 
 
-class _MenuButton(QToolButton):
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        # Keep the chevron aligned with the right padding, independent of the label's font.
-        x, y = self.width() - 16, self.height() / 2
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(self.palette().color(QPalette.ColorRole.ButtonText), 1.5)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        points = [QPointF(x - 3.5, y - 1.75), QPointF(x, y + 1.75), QPointF(x + 3.5, y - 1.75)]
-        painter.drawPolyline(QPolygonF(points))
-        painter.end()
-
-
-def menu_button(label: str) -> QToolButton:
-    button = _MenuButton()
-    button.setText(label)
+def menu_button(label: str) -> QPushButton:
+    """Native push button with a dropdown menu, visually matching sibling buttons."""
+    button = QPushButton(label)
+    button.setAutoDefault(False)
     button.setAccessibleName(label)
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-    button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
     button.setMinimumHeight(30)
-    button.setStyleSheet("""
-        QToolButton {
-            color: palette(button-text);
-            background: palette(button);
-            border: 1px solid palette(mid);
-            border-radius: 6px;
-            padding: 0 28px 0 11px;
-            font-weight: 600;
-        }
-        QToolButton:hover { background: palette(alternate-base); }
-        QToolButton:hover, QToolButton:focus { border-color: palette(highlight); }
-        QToolButton:pressed { background: palette(mid); }
-        QToolButton::menu-indicator { image: none; width: 0; }
-    """)
+    button.setStyleSheet("QPushButton { padding-left: 14px; padding-right: 26px; }")
     button.setMenu(QMenu(button))
     return button
 
@@ -411,21 +456,55 @@ def source_row(field: QWidget, *buttons: QWidget) -> QHBoxLayout:
 
 
 class PasteDialog(QDialog):
+    WINDOW_KEY = "ankiChessPastePgn"
+
     def __init__(self, parent):
         super().__init__(parent)
+        apply_dialog_palette(self)
         self.setWindowTitle(tr("cc.paste_title"))
-        self.resize(640, 420)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(tr("cc.paste_label")))
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        label = QLabel(tr("cc.paste_label"))
+        label.setWordWrap(True)
+        layout.addWidget(label)
+
         self.edit = QPlainTextEdit()
+        self.edit.setFont(mono_font())
+        self.edit.setPlaceholderText(tr("cc.paste_placeholder"))
+        self.edit.textChanged.connect(self._update_load)
         layout.addWidget(self.edit, 1)
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("button.cancel"))
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+
+        layout.addWidget(divider(self))
+
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        footer.addStretch(1)
+        self.ok_btn = footer_button(QPushButton(tr("cc.paste_load")))
+        self.ok_btn.clicked.connect(self.accept)
+        style_primary(self.ok_btn)
+        cancel = footer_button(QPushButton(tr("button.cancel")))
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(self.ok_btn)
+        footer.addWidget(cancel)
+        layout.addLayout(footer)
+
+        QShortcut(QKeySequence("Ctrl+Return"), self, self._accept_if_ready)
+        QShortcut(QKeySequence("Ctrl+Enter"), self, self._accept_if_ready)
+        self._update_load()
+        restore_window(self, self.WINDOW_KEY, (640, 420))
+
+    def _update_load(self):
+        self.ok_btn.setEnabled(bool(self.edit.toPlainText().strip()))
+
+    def _accept_if_ready(self):
+        if self.ok_btn.isEnabled():
+            self.accept()
+
+    def done(self, result: int):
+        save_window(self, self.WINDOW_KEY)
+        super().done(result)
 
 
 def ask_pgn(parent) -> str:
@@ -440,7 +519,7 @@ class BoardPreview(QWidget):
     line and a caption under it.
     """
 
-    SIZE = 260
+    SIZE = 220
 
     def __init__(self, parent=None, none_text: str = ""):
         super().__init__(parent)
@@ -450,12 +529,14 @@ class BoardPreview(QWidget):
         self.white_below = True
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 0, 0, 0)
+        layout.setSpacing(6)
         self.board = QSvgWidget() if QSvgWidget else None
         if self.board:
             self.board.setFixedSize(self.SIZE, self.SIZE)
             layout.addWidget(self.board, 0, Qt.AlignmentFlag.AlignHCenter)
 
         nav = QHBoxLayout()
+        nav.setSpacing(4)
         self.buttons = []
         color = self.palette().color(QPalette.ColorRole.ButtonText)
         for kind, tip, step in (
@@ -476,6 +557,7 @@ class BoardPreview(QWidget):
         self.caption = QLabel(self.none_text)
         self.caption.setWordWrap(True)
         self.caption.setMaximumWidth(self.SIZE + 20)
+        self.caption.setMinimumHeight(0)
         self.caption.setAlignment(Qt.AlignmentFlag.AlignTop)
         layout.addWidget(self.caption, 1)
         self.show_game(None)

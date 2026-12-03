@@ -15,13 +15,14 @@ import math
 import os
 from typing import Callable
 
-import aqt
 from aqt import mw
 from aqt.operations import CollectionOp
 from aqt.qt import (
+    QApplication,
     QCheckBox,
     QDialog,
     QFileDialog,
+    QFont,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -29,6 +30,7 @@ from aqt.qt import (
     QProgressBar,
     QPushButton,
     QSpinBox,
+    Qt,
     QVBoxLayout,
 )
 from aqt.utils import askUser, showWarning, tooltip
@@ -47,7 +49,27 @@ from .batch_import import (
 )
 from .i18n import tr
 from .lichess_api import LichessError, parse_study_urls, study_concurrency
-from .ui_common import error_text, get_config, lichess_token, muted_label, update_config
+from .ui_common import (
+    apply_dialog_palette,
+    browse,
+    divider,
+    error_text,
+    footer_button,
+    get_config,
+    lichess_token,
+    mono_font,
+    muted_label,
+    restore_window,
+    result_color,
+    save_window,
+    section_header,
+    style_danger,
+    style_primary,
+    style_progress_bar,
+    update_config,
+)
+
+WINDOW_KEY = "ankiChessBatchImport"
 
 
 class _BatchModels:
@@ -126,8 +148,10 @@ class BatchImportDialog(QDialog):
         on_imported: Callable[[], None] | None = None,
     ):
         super().__init__(parent)
+        apply_dialog_palette(self)
         self.setWindowTitle(tr("batch.title"))
-        self.setMinimumWidth(620)
+        self.setMinimumWidth(640)
+        self.setAcceptDrops(True)
         self.ask_token = ask_token
         self.on_imported = on_imported
         self.reopen_for_token: list[BatchItem] | None = None
@@ -136,9 +160,19 @@ class BatchImportDialog(QDialog):
         self.queue: list[BatchItem] = []
         self.failed_items: list[BatchItem] = []
         self.error_lines: list[str] = []
+        self._log_entries: list[tuple[str, bool]] = []
         self.all_nids: list[int] = []
         self.other_type: dict[str, list[int]] = {}
-        self.totals = {"done": 0, "total": 0, "created": 0, "updated": 0, "unchanged": 0, "skipped": 0, "skipped_studies": 0, "errors": 0}
+        self.totals = {
+            "done": 0,
+            "total": 0,
+            "created": 0,
+            "updated": 0,
+            "unchanged": 0,
+            "skipped": 0,
+            "skipped_studies": 0,
+            "errors": 0,
+        }
         self.imported_ids: set[str] = set()
         self.batch_index = 0
         self.total_batches = 0
@@ -151,47 +185,81 @@ class BatchImportDialog(QDialog):
 
         config = get_config()
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
 
-        intro = QLabel(tr("batch.intro"))
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+        # --- Source & concurrency ---
+        layout.addLayout(self._build_source_section())
+        layout.addWidget(divider(self))
 
-        # --- Source summary (or manual source picker when opened empty) ---
-        self.source_label = QLabel("")
+        # --- Import options ---
+        layout.addLayout(self._build_options_section(config))
+        layout.addWidget(divider(self))
+
+        # --- Live progress & activity log ---
+        layout.addLayout(self._build_progress_section(), 1)
+        layout.addWidget(divider(self))
+
+        # --- Windows dialog footer ---
+        layout.addLayout(self._build_footer())
+
+        self._set_items(self.source_items, show_manual=not self.source_items)
+        self._update_counts()
+        if not self.source_items:
+            self.links_input.setFocus()
+        else:
+            self.start_btn.setFocus()
+        restore_window(self, WINDOW_KEY, (680, 560))
+
+    def _build_source_section(self) -> QVBoxLayout:
+        section = QVBoxLayout()
+        section.setSpacing(8)
+
+        src_row = QHBoxLayout()
+        src_row.setSpacing(8)
+        self.source_label = section_header("")
         self.source_label.setWordWrap(True)
-        layout.addWidget(self.source_label)
-
-        self.links_input = QPlainTextEdit()
-        self.links_input.setPlaceholderText(tr("batch.links_placeholder"))
-        self.links_input.setMaximumHeight(90)
-        self.links_input.textChanged.connect(self._on_links_edited)
-        layout.addWidget(self.links_input)
-
-        src_btns = QHBoxLayout()
         self.pick_files_btn = QPushButton(tr("batch.pick_files"))
         self.pick_files_btn.setAutoDefault(False)
+        self.pick_files_btn.setMinimumHeight(30)
         self.pick_files_btn.clicked.connect(self.on_pick_files)
         self.pick_list_btn = QPushButton(tr("batch.pick_deck_list"))
         self.pick_list_btn.setAutoDefault(False)
+        self.pick_list_btn.setMinimumHeight(30)
         self.pick_list_btn.clicked.connect(self.on_pick_deck_list)
-        src_btns.addWidget(self.pick_files_btn)
-        src_btns.addWidget(self.pick_list_btn)
-        src_btns.addStretch(1)
-        layout.addLayout(src_btns)
+        src_row.addWidget(self.source_label, 1)
+        src_row.addWidget(self.pick_files_btn)
+        src_row.addWidget(self.pick_list_btn)
+        section.addLayout(src_row)
 
-        # --- Concurrency / token banner ---
+        self.links_input = QPlainTextEdit()
+        self.links_input.setFont(mono_font())
+        self.links_input.setPlaceholderText(tr("batch.links_placeholder"))
+        self.links_input.setMaximumHeight(88)
+        self.links_input.textChanged.connect(self._on_links_edited)
+        section.addWidget(self.links_input)
+
         token_row = QHBoxLayout()
+        token_row.setSpacing(8)
         self.concurrency_label = muted_label("")
         self.concurrency_label.setWordWrap(True)
         self.token_btn = QPushButton(tr("batch.add_token"))
         self.token_btn.setAutoDefault(False)
+        self.token_btn.setMinimumHeight(28)
         self.token_btn.clicked.connect(self.on_add_token)
         token_row.addWidget(self.concurrency_label, 1)
         token_row.addWidget(self.token_btn)
-        layout.addLayout(token_row)
+        section.addLayout(token_row)
+        return section
 
-        # --- Options ---
+    def _build_options_section(self, config: dict) -> QVBoxLayout:
+        section = QVBoxLayout()
+        section.setSpacing(8)
+        section.addWidget(section_header(tr("batch.section_options")))
+
         opts = QGridLayout()
+        opts.setHorizontalSpacing(20)
+        opts.setVerticalSpacing(6)
         self.include_games = QCheckBox(tr("filter.include_games"))
         self.include_games.setChecked(bool(config.get("include_games", False)))
         self.split_lines = QCheckBox(tr("option.split_lines"))
@@ -219,64 +287,130 @@ class BatchImportDialog(QDialog):
         opts.addWidget(self.update_existing, 1, 1)
         opts.addWidget(self.skip_imported, 2, 0, 1, 2)
         opts.addWidget(self.whole_studies, 3, 0, 1, 2)
-        layout.addLayout(opts)
+        section.addLayout(opts)
 
         size_row = QHBoxLayout()
+        size_row.setSpacing(8)
         size_label = QLabel(tr("batch.batch_size"))
         size_label.setToolTip(tr("batch.batch_size_tip"))
         self.batch_spin = QSpinBox()
         self.batch_spin.setRange(MIN_BATCH_SIZE, MAX_BATCH_SIZE)
         self.batch_spin.setSingleStep(3)
+        self.batch_spin.setMinimumHeight(28)
+        self.batch_spin.setMinimumWidth(68)
         self.batch_spin.setToolTip(tr("batch.batch_size_tip"))
+        size_hint = muted_label(tr("batch.batch_size_hint"))
         size_row.addWidget(size_label)
         size_row.addWidget(self.batch_spin)
+        size_row.addWidget(size_hint)
         size_row.addStretch(1)
-        layout.addLayout(size_row)
+        section.addLayout(size_row)
+        return section
 
-        # --- Progress & log ---
+    def _build_progress_section(self) -> QVBoxLayout:
+        section = QVBoxLayout()
+        section.setSpacing(8)
+
+        status_row = QHBoxLayout()
+        status_row.setSpacing(8)
+        self.status_label = QLabel(tr("batch.intro"))
+        self.status_label.setWordWrap(True)
+        self.pct_label = QLabel("")
+        pct_font = self.pct_label.font()
+        pct_font.setWeight(QFont.Weight.DemiBold)
+        self.pct_label.setFont(pct_font)
+        self.pct_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        status_row.addWidget(self.status_label, 1)
+        status_row.addWidget(self.pct_label)
+        section.addLayout(status_row)
+
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        layout.addWidget(self.progress)
+        style_progress_bar(self.progress)
+        section.addWidget(self.progress)
 
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
-        layout.addWidget(self.status_label)
-
-        self.counts_label = muted_label("")
+        self.counts_label = QLabel("")
+        self.counts_label.setTextFormat(Qt.TextFormat.RichText)
         self.counts_label.setWordWrap(True)
-        layout.addWidget(self.counts_label)
+        section.addWidget(self.counts_label)
+
+        log_header = QHBoxLayout()
+        log_header.setSpacing(8)
+        log_title = section_header(tr("batch.log_title"))
+        self.errors_only_check = QCheckBox(tr("batch.log_errors_only"))
+        self.errors_only_check.toggled.connect(self._render_log)
+        self.copy_log_btn = QPushButton(tr("batch.copy_log"))
+        self.copy_log_btn.setAutoDefault(False)
+        self.copy_log_btn.setMinimumHeight(26)
+        self.copy_log_btn.setEnabled(False)
+        self.copy_log_btn.clicked.connect(self.on_copy_log)
+        log_header.addWidget(log_title)
+        log_header.addStretch(1)
+        log_header.addWidget(self.errors_only_check)
+        log_header.addWidget(self.copy_log_btn)
+        section.addLayout(log_header)
 
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
+        self.log.setFont(mono_font())
         self.log.setMaximumBlockCount(500)
-        self.log.setMaximumHeight(130)
-        layout.addWidget(self.log)
+        self.log.setMinimumHeight(110)
+        section.addWidget(self.log, 1)
+        return section
 
-        # --- Action buttons ---
+    def _build_footer(self) -> QHBoxLayout:
         btns = QHBoxLayout()
-        self.start_btn = QPushButton(tr("batch.start"))
-        self.start_btn.setDefault(True)
-        self.start_btn.clicked.connect(self.on_primary)
-        self.retry_btn = QPushButton("")
-        self.retry_btn.setAutoDefault(False)
+        btns.setSpacing(8)
+
+        self.retry_btn = footer_button(QPushButton(""), min_width=0)
         self.retry_btn.clicked.connect(self.on_retry_failed)
         self.retry_btn.hide()
-        self.browse_btn = QPushButton(tr("batch.browse"))
-        self.browse_btn.setAutoDefault(False)
+
+        self.browse_btn = footer_button(QPushButton(tr("batch.browse")), min_width=0)
         self.browse_btn.clicked.connect(self.on_browse)
         self.browse_btn.hide()
-        self.close_btn = QPushButton(tr("button.close"))
-        self.close_btn.setAutoDefault(False)
+
+        self.start_btn = footer_button(QPushButton(tr("batch.start")))
+        self.start_btn.clicked.connect(self.on_primary)
+        style_primary(self.start_btn)
+
+        self.close_btn = footer_button(QPushButton(tr("button.close")))
         self.close_btn.clicked.connect(self.close)
-        btns.addWidget(self.start_btn)
+
         btns.addWidget(self.retry_btn)
         btns.addWidget(self.browse_btn)
         btns.addStretch(1)
+        btns.addWidget(self.start_btn)
         btns.addWidget(self.close_btn)
-        layout.addLayout(btns)
+        return btns
 
-        self._set_items(self.source_items, show_manual=not self.source_items)
+    # --- Drag & drop ---
+
+    def dragEnterEvent(self, event):
+        if self.running:
+            return
+        mime = event.mimeData()
+        if mime.hasUrls() or (mime.hasText() and parse_study_urls(mime.text())):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        if self.running:
+            return
+        mime = event.mimeData()
+        files = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
+        lists = [f for f in files if f.lower().endswith(".json")]
+        if lists:
+            self._load_deck_list_file(lists[0])
+            return
+        pgns = [f for f in files if f.lower().endswith(".pgn")]
+        if pgns:
+            self._set_items(batch_import.items_from_files(pgns), show_manual=False)
+            return
+        links = " ".join(u.toString() for u in mime.urls()) if mime.hasUrls() else mime.text()
+        parsed = parse_study_urls(links)
+        if parsed:
+            self._set_items(batch_import.items_from_links(parsed, whole=False), show_manual=False)
 
     # --- Source management ---
 
@@ -324,6 +458,7 @@ class BatchImportDialog(QDialog):
             self.source_label.setText(tr("batch.source_links", count=len(items)))
         if not self.running:
             self.start_btn.setEnabled(bool(items or self.queue))
+            self._update_counts()
 
     def refresh_token_banner(self):
         items = self.queue or self._effective_items()
@@ -333,7 +468,8 @@ class BatchImportDialog(QDialog):
             return
         token = lichess_token()
         if token:
-            self.concurrency_label.setText(tr("batch.concurrency_token", workers=study_concurrency(token)))
+            workers = study_concurrency(token)
+            self.concurrency_label.setText(tr("batch.concurrency_token", workers=workers))
             self.token_btn.hide()
         else:
             self.concurrency_label.setText(tr("batch.concurrency_anon"))
@@ -357,9 +493,11 @@ class BatchImportDialog(QDialog):
             get_config().get("last_dir", ""),
             tr("deck_list.file_filter"),
         )
-        if not path:
-            return
-        update_config({"last_dir": os.path.dirname(path)})
+        if path:
+            update_config({"last_dir": os.path.dirname(path)})
+            self._load_deck_list_file(path)
+
+    def _load_deck_list_file(self, path: str):
         root = decks.root_name(get_config().get("deck_root"))
         try:
             with open(path, encoding="utf-8-sig") as f:
@@ -434,7 +572,16 @@ class BatchImportDialog(QDialog):
 
     def on_browse(self):
         if self.all_nids:
-            aqt.dialogs.open("Browser", mw, search=(f"nid:{','.join(str(n) for n in self.all_nids)}",))
+            browse(self.all_nids)
+
+    def on_copy_log(self):
+        text = self.log.toPlainText().strip()
+        if not text:
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text)
+            tooltip(tr("batch.log_copied"), parent=self)
 
     def _start_run(self, items: list[BatchItem], resuming: bool):
         config = get_config()
@@ -469,7 +616,9 @@ class BatchImportDialog(QDialog):
         to_process, pre_skipped = batch_import.partition_skipped(items, self.imported_ids)
 
         if not resuming:
+            self._log_entries.clear()
             self.log.clear()
+            self.copy_log_btn.setEnabled(False)
             self.failed_items = []
             self.error_lines = []
             self.all_nids = []
@@ -506,6 +655,7 @@ class BatchImportDialog(QDialog):
 
         if not self.queue:
             self.status_label.setText(tr("batch.done_all_skipped", count=len(pre_skipped)))
+            style_primary(self.start_btn)
             self.start_btn.setText(tr("batch.start"))
             self.start_btn.setEnabled(bool(self._effective_items()))
             return
@@ -513,6 +663,7 @@ class BatchImportDialog(QDialog):
         self.running = True
         self._set_controls_enabled(False)
         self.retry_btn.hide()
+        style_danger(self.start_btn)
         self.start_btn.setText(tr("batch.stop"))
         self.start_btn.setEnabled(True)
         self._run_next_batch()
@@ -580,7 +731,7 @@ class BatchImportDialog(QDialog):
                 fetched: BatchFetchResult = fut.result()
             except Exception as e:
                 self.queue = [*chunk, *rest]
-                self._append_log(tr("batch.log_error", name=f"#{batch_num}", error=error_text(e)))
+                self._append_log(tr("batch.log_error", name=f"#{batch_num}", error=error_text(e)), is_error=True)
                 self._finish()
                 return
 
@@ -667,7 +818,7 @@ class BatchImportDialog(QDialog):
             self.queue = [*retry_items, *self.queue]
             self.totals["done"] = max(0, self.totals["done"] - len(retry_items))
             self.progress.setValue(min(self.totals["done"], self.totals["total"]))
-            self._append_log(tr("batch.log_error", name=f"#{batch_num}", error=error_text(e)))
+            self._append_log(tr("batch.log_error", name=f"#{batch_num}", error=error_text(e)), is_error=True)
             self.stop_requested = True
             self._finish()
 
@@ -682,7 +833,7 @@ class BatchImportDialog(QDialog):
         msg = error_text(err)
         line = f"{item_err.item.display_name}: {msg}"
         self.error_lines.append(line)
-        self._append_log(tr("batch.log_error", name=item_err.item.display_name, error=msg))
+        self._append_log(tr("batch.log_error", name=item_err.item.display_name, error=msg), is_error=True)
 
     def _finish(self):
         self.running = False
@@ -702,6 +853,7 @@ class BatchImportDialog(QDialog):
             )
         self.status_label.setText(summary)
 
+        style_primary(self.start_btn)
         if self.queue:
             self.start_btn.setText(tr("batch.resume", count=len(self.queue)))
             self.start_btn.setEnabled(True)
@@ -724,16 +876,49 @@ class BatchImportDialog(QDialog):
             targets = ", ".join(f"{name} ({len(nids)})" for name, nids in self.other_type.items())
             count = sum(len(nids) for nids in self.other_type.values())
             if askUser(tr("result.other_type", count=count, targets=targets), parent=self):
-                nids = ",".join(str(nid) for nids in self.other_type.values() for nid in nids)
-                aqt.dialogs.open("Browser", mw, search=(f"nid:{nids}",))
+                browse([nid for nids in self.other_type.values() for nid in nids])
         elif self.totals["created"] or self.totals["updated"]:
             tooltip(summary, parent=self)
 
     def _update_counts(self):
-        self.counts_label.setText(tr("batch.counts", **self.totals))
+        t = self.totals
+        total = t["total"] or len(self._effective_items())
+        pct = int(100 * t["done"] / total) if total and (self.running or t["done"]) else 0
+        self.pct_label.setText(f"{pct}%" if (self.running or t["done"]) else "")
 
-    def _append_log(self, line: str):
-        self.log.appendPlainText(line)
+        parts = [tr("batch.stat_done", done=t["done"], total=total)]
+        solved_c = result_color("solved", self)
+        failed_c = result_color("failed", self)
+        created_txt = tr("batch.stat_created", created=t["created"])
+        if t["created"] and solved_c is not None:
+            created_txt = f'<span style="color: {solved_c.name()};">{created_txt}</span>'
+        parts.append(created_txt)
+        if t["updated"]:
+            parts.append(tr("batch.stat_updated", updated=t["updated"]))
+        if t["skipped_studies"]:
+            parts.append(tr("batch.stat_skipped", skipped=t["skipped_studies"]))
+        if t["errors"]:
+            err_txt = tr("batch.stat_errors", errors=t["errors"])
+            if failed_c is not None:
+                err_txt = f'<span style="color: {failed_c.name()};">{err_txt}</span>'
+            parts.append(err_txt)
+        self.counts_label.setText(" &middot; ".join(parts))
+
+    def _append_log(self, line: str, is_error: bool = False):
+        self._log_entries.append((line, is_error))
+        if not self.errors_only_check.isChecked() or is_error:
+            self.log.appendPlainText(line)
+        self.copy_log_btn.setEnabled(bool(self.log.toPlainText().strip()))
+
+    def _render_log(self):
+        only_errors = self.errors_only_check.isChecked()
+        lines = [line for line, is_err in self._log_entries if not only_errors or is_err]
+        self.log.setPlainText("\n".join(lines))
+        self.copy_log_btn.setEnabled(bool(lines))
+
+    def done(self, result: int):
+        save_window(self, WINDOW_KEY)
+        super().done(result)
 
     def closeEvent(self, event):
         if self.running:
@@ -743,4 +928,5 @@ class BatchImportDialog(QDialog):
             event.ignore()
             return
         self._closed = True
+        save_window(self, WINDOW_KEY)
         super().closeEvent(event)

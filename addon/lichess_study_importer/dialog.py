@@ -28,7 +28,6 @@ from aqt.qt import (
     QComboBox,
     QCompleter,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -81,18 +80,24 @@ from .structures import StructureCard
 from .study_updater import update_imported_studies
 from .ui_common import (
     BoardPreview,
+    StatusLabel,
+    apply_dialog_palette,
     ask_pgn,
     browse,
+    divider,
     error_text,
+    footer_button,
     get_config,
     lichess_token,
-    StatusLabel,
     lichess_waiter,
     menu_button,
     muted_label,
     readonly_item,
     restore_columns,
+    restore_window,
     save_columns,
+    save_window,
+    section_header,
     source_row,
     status_color,
     style_primary,
@@ -126,12 +131,12 @@ STATUS_KEYS = {"new": "status.new", "changed": "status.changed", "same": "status
 CHOICE_COLUMNS = (COL_KIND, COL_SIDE, COL_NOTE_TYPE)
 COLUMN_WIDTHS = {
     COL_CHECK: 28,
-    COL_NAME: 230,
-    COL_STATUS: 90,
-    COL_KIND: 130,
-    COL_SIDE: 105,
-    COL_NOTE_TYPE: 170,
-    COL_DECK: 160,
+    COL_NAME: 195,
+    COL_STATUS: 78,
+    COL_KIND: 112,
+    COL_SIDE: 90,
+    COL_NOTE_TYPE: 145,
+    COL_DECK: 120,
 }
 COLUMNS_KEY = "lichessStudyColumns"  # widths and hidden columns, kept in the Anki profile
 # Quick filters: (label key, attribute, value)
@@ -239,57 +244,93 @@ class ChoiceDelegate(QStyledItemDelegate):
 class UserStudiesDialog(QDialog):
     """Lists the studies of a Lichess user to pick the ones to load."""
 
+    WINDOW_KEY = "ankiChessUserStudies"
+
     def __init__(self, parent, username: str, token: str):
         super().__init__(parent)
+        apply_dialog_palette(self)
         self.setWindowTitle(tr("user_studies.title"))
-        self.resize(560, 480)
         self.token = token
         layout = QVBoxLayout(self)
-        row = QHBoxLayout()
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+
         self.user_edit = QLineEdit(username)
         self.user_edit.setPlaceholderText(tr("user_studies.username"))
+        self.user_edit.setClearButtonEnabled(True)
         self.user_edit.returnPressed.connect(self.on_list)
-        btn = QPushButton(tr("user_studies.list"))
-        btn.clicked.connect(self.on_list)
-        row.addWidget(QLabel(tr("user_studies.username")))
-        row.addWidget(self.user_edit, 1)
-        row.addWidget(btn)
-        layout.addLayout(row)
-        self.status = QLabel(tr("user_studies.private_hint"))
+        self.list_btn = footer_button(QPushButton(tr("user_studies.list")), min_width=80)
+        self.list_btn.clicked.connect(self.on_list)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(QLabel(tr("user_studies.username")))
+        top.addLayout(source_row(self.user_edit, self.list_btn), 1)
+        layout.addLayout(top)
+
+        self.status = muted_label(tr("user_studies.private_hint"))
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+
         # Hundreds of studies: a filter, and the visible ones checked or unchecked at once
         self.filter = QLineEdit()
         self.filter.setPlaceholderText(tr("user_studies.filter"))
         self.filter.setAccessibleName(tr("user_studies.filter"))
         self.filter.setClearButtonEnabled(True)
+        self.filter.setMinimumHeight(30)
         self.filter.textChanged.connect(self.apply_filter)
         layout.addWidget(self.filter)
+
         self.list = QListWidget()
+        self.list.setAlternatingRowColors(True)
         self.list.itemChanged.connect(self.show_marked)
+        self.list.itemDoubleClicked.connect(self._toggle_item)
         layout.addWidget(self.list, 1)
+
         marks = QHBoxLayout()
+        marks.setSpacing(8)
+        self.mark_buttons = []
         for key, state in (
             ("user_studies.mark_all", Qt.CheckState.Checked),
             ("user_studies.unmark_all", Qt.CheckState.Unchecked),
         ):
             mark = QPushButton(tr(key))
             mark.setAutoDefault(False)
+            mark.setMinimumHeight(28)
             mark.clicked.connect(lambda _=False, state=state: self.mark_visible(state))
             marks.addWidget(mark)
+            self.mark_buttons.append(mark)
+        marks.addStretch(1)
         self.marked = muted_label("")
-        marks.addWidget(self.marked, 1)
+        self.marked.hide()
+        marks.addWidget(self.marked)
         layout.addLayout(marks)
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("user_studies.load"))
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("button.cancel"))
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+
+        layout.addWidget(divider(self))
+
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        footer.addStretch(1)
+        self.load_btn = footer_button(QPushButton(tr("user_studies.load")))
+        self.load_btn.clicked.connect(self.accept)
+        style_primary(self.load_btn)
+        cancel = footer_button(QPushButton(tr("button.cancel")))
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(self.load_btn)
+        footer.addWidget(cancel)
+        layout.addLayout(footer)
+
+        self.show_marked()
+        restore_window(self, self.WINDOW_KEY, (600, 500))
         if username:
             self.on_list()
+
+    def _toggle_item(self, item: QListWidgetItem):
+        state = (
+            Qt.CheckState.Unchecked
+            if item.checkState() == Qt.CheckState.Checked
+            else Qt.CheckState.Checked
+        )
+        item.setCheckState(state)
 
     def on_list(self):
         username = self.user_edit.text().strip()
@@ -334,10 +375,24 @@ class UserStudiesDialog(QDialog):
 
     def show_marked(self, *_):
         count = self.list.count()
-        self.marked.setText(tr("user_studies.marked", marked=len(self.selected_ids()), count=count) if count else "")
+        marked = len(self.selected_ids())
+        for btn in self.mark_buttons:
+            btn.setEnabled(count > 0)
+        if count:
+            self.marked.setText(tr("user_studies.marked", marked=marked, count=count))
+            self.marked.show()
+        else:
+            self.marked.setText("")
+            self.marked.hide()
+        self.load_btn.setText(tr("user_studies.load_count", count=marked) if marked else tr("user_studies.load"))
+        self.load_btn.setEnabled(marked > 0)
 
     def selected_ids(self) -> list[str]:
         return [i.data(Qt.ItemDataRole.UserRole) for i in self.items() if i.checkState() == Qt.CheckState.Checked]
+
+    def done(self, result: int):
+        save_window(self, self.WINDOW_KEY)
+        super().done(result)
 
 
 class StudyImportPage(QWidget):
@@ -365,6 +420,8 @@ class StudyImportPage(QWidget):
         base_name = self.base["name"] if self.base else "AnkiChess"
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
 
         # --- Sources: a link, or more sources in a menu ---
         self.url_edit = QLineEdit(urls)
@@ -476,6 +533,7 @@ class StudyImportPage(QWidget):
 
         # --- Chapter table, with the board of the selected chapter beside it ---
         self.table = QTableWidget(0, 8)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(
             [
                 "",
@@ -639,21 +697,23 @@ class StudyImportPage(QWidget):
         self.imported_box = QWidget()
         box = QVBoxLayout(self.imported_box)
         box.setContentsMargins(0, 0, 0, 0)
-        heading = QLabel(f"<b>{tr('start.imported')}</b>")
+        box.setSpacing(8)
+        heading = section_header(tr("start.imported"))
         self.imported_filter = QLineEdit()
+        self.imported_filter.setMinimumHeight(30)
         self.imported_filter.setPlaceholderText(tr("start.filter"))
         self.imported_filter.setAccessibleName(tr("start.filter"))
         self.imported_filter.setClearButtonEnabled(True)
         self.imported_filter.textChanged.connect(self.filter_imported)
         self.imported_list = QListWidget()
+        self.imported_list.setAlternatingRowColors(True)
         self.imported_list.itemDoubleClicked.connect(lambda _: self.load_imported())
         self.imported_list.itemChanged.connect(self.update_imported_actions)
         self.imported_list.itemSelectionChanged.connect(self.update_imported_actions)
-        update = QPushButton(tr("menu.update_studies"))
+        update = footer_button(QPushButton(tr("menu.update_studies")), min_width=0)
         update.setToolTip(tr("window.update_tip"))
         update.clicked.connect(self.on_update_studies)
-        self.load_study_btn = QPushButton()
-        self.load_study_btn.setAutoDefault(False)
+        self.load_study_btn = footer_button(QPushButton(), min_width=0)
         self.load_study_btn.clicked.connect(self.load_imported)
         row = QHBoxLayout()
         row.addWidget(update)
@@ -837,6 +897,7 @@ class StudyImportPage(QWidget):
         box.setWindowTitle(tr("deck_list.file_title"))
         box.setIcon(QMessageBox.Icon.Information)
         box.setText("\n\n".join(lines))
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         is_bulk_list = batch_import.is_bulk(len(found.decks))
         download_label = tr("deck_list.batch_import" if is_bulk_list else "deck_list.download", count=len(found.decks))
         download = None if loaded else box.addButton(download_label, QMessageBox.ButtonRole.AcceptRole)

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from aqt.operations import QueryOp
 from aqt.qt import (
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -26,7 +25,19 @@ from aqt.utils import openLink
 
 from .i18n import tr
 from .lichess_api import TOKEN_SCOPES, check_token, token_scopes
-from .ui_common import TOKEN_URL, error_text, get_config, lichess_token, save_token, style_primary
+from .ui_common import (
+    TOKEN_URL,
+    divider,
+    error_text,
+    footer_button,
+    get_config,
+    lichess_token,
+    muted_label,
+    rich_text,
+    save_token,
+    section_header,
+    style_primary,
+)
 
 
 class TokenEvents(QObject):
@@ -50,7 +61,7 @@ def token_text(info: dict | None) -> str:
     return "\n".join(lines)
 
 
-class TokenPanel(QGroupBox):
+class TokenPanel(QWidget):
     """
     Without a token (or while changing it): how to get it, the field, Check and Save.
     Settings keeps this section visible with the account and token actions. The importer
@@ -60,11 +71,17 @@ class TokenPanel(QGroupBox):
     dismissed = pyqtSignal()
 
     def __init__(self, parent=None, *, standalone: bool = False):
-        super().__init__(tr("token.settings_title" if standalone else "token.section"), parent)
+        super().__init__(parent)
         self.standalone = standalone
         self.checked: tuple[str, dict | bool | None] | None = None  # (token, what Lichess said)
         self.checking = False
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        if not standalone:
+            layout.addWidget(divider(self))
+        layout.addWidget(section_header(tr("token.settings_title" if standalone else "token.section")))
 
         # Why it was asked for (a private study, the download limit, your puzzles)
         self.reason = QLabel()
@@ -77,11 +94,12 @@ class TokenPanel(QGroupBox):
             self.saved_row = QWidget(self)
             saved = QHBoxLayout(self.saved_row)
             saved.setContentsMargins(0, 0, 0, 0)
+            saved.setSpacing(8)
             self.saved_label = QLabel()
             self.saved_label.setTextFormat(Qt.TextFormat.PlainText)
-            change = QPushButton(tr("token.change"))
+            change = footer_button(QPushButton(tr("token.change")))
             change.clicked.connect(self.start_editing)
-            remove = QPushButton(tr("token.remove"))
+            remove = footer_button(QPushButton(tr("token.remove")), min_width=0)
             remove.clicked.connect(self.on_remove)
             saved.addWidget(self.saved_label, 1)
             saved.addWidget(change)
@@ -92,40 +110,44 @@ class TokenPanel(QGroupBox):
         self.editor = QWidget()
         editor = QVBoxLayout(self.editor)
         editor.setContentsMargins(0, 0, 0, 0)
-        intro = QLabel(f"<small>{tr('token.intro')}</small>")
+        editor.setSpacing(10)
+        intro = muted_label(rich_text(tr("token.intro"), self))
+        intro.setTextFormat(Qt.TextFormat.RichText)
         intro.setToolTip(tr("token.intro_tip"))
         intro.setWordWrap(True)
         intro.setOpenExternalLinks(True)
         editor.addWidget(intro)
 
         row = QHBoxLayout()
+        row.setSpacing(8)
         self.edit = QLineEdit()
         self.edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.edit.setMinimumHeight(30)
         self.edit.setPlaceholderText(tr("token.paste"))
         self.edit.setAccessibleName(tr("token.settings_title"))
         self.edit.textChanged.connect(self.on_edited)
         self.edit.returnPressed.connect(self.on_save)
         self.show_token = QToolButton()
         self.show_token.setText(tr("token.show_text"))
+        self.show_token.setMinimumHeight(30)
         self.show_token.setCheckable(True)
         self.show_token.toggled.connect(
             lambda on: self.edit.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         )
-        self.verify_btn = QPushButton(tr("token.verify"))
+        self.verify_btn = footer_button(QPushButton(tr("token.verify")), min_width=0)
         self.verify_btn.clicked.connect(lambda: self.check())
-        self.save_btn = QPushButton(self.save_label())
+        self.save_btn = footer_button(QPushButton(self.save_label()))
         self.save_btn.clicked.connect(self.on_save)
-        self.cancel_btn = QPushButton(tr("button.cancel"))
+        self.cancel_btn = footer_button(QPushButton(tr("button.cancel")))
         self.cancel_btn.clicked.connect(self.dismiss)
-        create = QPushButton(tr("token.create"))
+        create = footer_button(QPushButton(tr("token.create")), min_width=0)
         create.setToolTip(tr("token.create_tip"))
         create.clicked.connect(lambda: openLink(TOKEN_URL))
-        if standalone:
-            editor.addWidget(create, 0, Qt.AlignmentFlag.AlignLeft)
-        else:
-            row.addWidget(create)
+
         label = QLabel(tr("token.label"))
         label.setBuddy(self.edit)
+        if not standalone:
+            row.addWidget(create)
         row.addWidget(label)
         row.addWidget(self.edit, 1)
         row.addWidget(self.show_token)
@@ -134,10 +156,11 @@ class TokenPanel(QGroupBox):
         actions = row
         if standalone:
             actions = QHBoxLayout()
+            actions.setSpacing(8)
+            actions.addWidget(create)
             actions.addStretch(1)
             editor.addLayout(actions)
         for widget in (self.verify_btn, self.save_btn, self.cancel_btn):
-            widget.setAutoDefault(False)
             actions.addWidget(widget)
         if standalone:
             style_primary(self.save_btn)
@@ -148,6 +171,8 @@ class TokenPanel(QGroupBox):
         self.status.hide()
         editor.addWidget(self.status)
         layout.addWidget(self.editor)
+        if not standalone:
+            layout.addWidget(divider(self))
 
         token_events.changed.connect(self.refresh)
         self.refresh()
@@ -204,6 +229,9 @@ class TokenPanel(QGroupBox):
         self.checked = None
         self.set_status("")
         self.save_btn.setText(self.save_label())
+        has_text = bool(self.edit.text().strip()) and not self.checking
+        self.save_btn.setEnabled(has_text)
+        self.verify_btn.setEnabled(has_text)
 
     def check(self, then=None):
         """Ask Lichess about the token; then(info) after its answer (None: unknown token, False: no answer)."""
@@ -219,8 +247,9 @@ class TokenPanel(QGroupBox):
             if sip.isdeleted(self):
                 return
             self.checking = False
-            self.save_btn.setEnabled(True)
-            self.verify_btn.setEnabled(True)
+            has_text = bool(self.edit.text().strip())
+            self.save_btn.setEnabled(has_text)
+            self.verify_btn.setEnabled(has_text)
             if self.editor.isHidden() or not self.window().isVisible() or self.edit.text().strip() != token:
                 return
             self.checked = (token, info)

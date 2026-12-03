@@ -328,6 +328,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "user_studies.mark_all": "Check all",
         "user_studies.unmark_all": "Uncheck all",
         "user_studies.marked": "{marked} of {count} studies checked.",
+        "user_studies.load_count": "Load {count} studies",
         "study.whole_studies": (
             "Links that open a single chapter: {count} of {total}. Load their whole studies?\n\n"
             "Yes: every chapter of each study. No: only the chapters of the links."
@@ -390,12 +391,12 @@ STRINGS: dict[str, dict[str, str]] = {
             "making pause and resume fast."
         ),
         "batch.whole_studies": "Load whole studies ({count} of {total} links point to a chapter)",
-        "batch.start": "Start batch import",
+        "batch.start": "Start import",
         "batch.stop": "Stop",
         "batch.stopping": "Stopping after the current batch finishes…",
         "batch.resume": "Resume ({count} left)",
         "batch.retry_failed": "Retry failed ({count})",
-        "batch.browse": "Show notes in Browser",
+        "batch.browse": "Show in Browser",
         "batch.no_items": "Add study links, .pgn files, or a JSON deck list first.",
         "batch.fetching": "Batch {batch}/{total_batches} · downloading {count} studies ({workers} at a time)… {done}/{total}",
         "batch.reading_files": "Batch {batch}/{total_batches} · reading {count} files… {done}/{total}",
@@ -418,6 +419,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "batch.done_all_skipped": "All {count} studies are already in your collection.",
         "batch.undo": "Batch import studies ({batch}/{total_batches})",
         "batch.close_running": "Wait for the current batch to finish stopping before closing.",
+        "batch.section_options": "Import options",
+        "batch.stat_done": "Processed: <b>{done}/{total}</b>",
+        "batch.stat_created": "<b>+{created}</b> new",
+        "batch.stat_updated": "<b>{updated}</b> updated",
+        "batch.stat_skipped": "<b>{skipped}</b> skipped",
+        "batch.stat_errors": "<b>{errors}</b> errors",
+        "batch.log_title": "Activity log",
+        "batch.log_errors_only": "Errors only",
+        "batch.copy_log": "Copy log",
+        "batch.log_copied": "Log copied to the clipboard.",
+        "batch.batch_size_hint": "Saved to Anki after each batch",
+        "cc.paste_placeholder": '[Event "…"]\n1. e4 e5 2. Nf3 Nc6 …',
+        "cc.paste_load": "Load PGN",
         "menu.update_studies": "Update imported Lichess studies",
         "menu.update_studies_tip": (
             "Downloads the ones that changed on Lichess since the last update: the chapters "
@@ -664,7 +678,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "last update, and update the notes whose chapter changed."
         ),
         "source.more": "More sources",
-        "token.create": "Create a token on Lichess",
+        "token.create": "Create token on Lichess",
         "token.create_tip": "Opens Lichess' token page with the study:read and puzzle:read scopes checked.",
         "token.intro": (
             "Studies don't need it. Stored as plain text in the add-on config "
@@ -681,11 +695,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "token.show_text": "Show",
         "token.verify": "Check",
         "token.checking": "Checking with Lichess…",
-        "token.valid": "✓ Account {user} · scopes: {scopes}",
-        "token.invalid": "✗ Lichess doesn't know this token: mistyped, revoked or expired.",
-        "token.missing_scope": "⚠ Missing the scope {scopes}: create a token with it checked.",
+        "token.valid": "Valid — account {user} · scopes: {scopes}",
+        "token.invalid": "Invalid — Lichess doesn't recognize this token (mistyped, revoked or expired).",
+        "token.missing_scope": "Missing the scope {scopes}: create a token with it checked.",
         "token.extra_scopes": (
-            "⚠ It also allows {scopes}. The add-on only needs {needed}, and the token is "
+            "Notice: it also allows {scopes}. The add-on only needs {needed}, and the token is "
             "stored as plain text: better a token with just those."
         ),
         "token.check_failed": "Couldn't check the token ({error}). You can save it anyway.",
@@ -693,8 +707,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "token.save": "Save",
         "token.save_anyway": "Save anyway",
         "token.remove": "Remove token",
-        "token.status_user": "Lichess token: ✓ {user}",
-        "token.status_saved": "Lichess token: ✓ saved",
+        "token.status_user": "Connected account: {user}",
+        "token.status_saved": "Lichess token saved",
         "token.rate_hint": (
             "Tip: with your Lichess token (Puzzles tab) the download limit is 3 at a "
             "time by account, instead of 1 at a time by IP."
@@ -757,6 +771,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "recent.you": "You",
         "recent.speed": "Speed",
         "recent.analysis": "Analysis",
+        "recent.yes": "Yes",
         "recent.win": "Win",
         "recent.loss": "Loss",
         "recent.draw": "Draw",
@@ -1084,6 +1099,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "user_studies.mark_all": "Marcar todos",
         "user_studies.unmark_all": "Desmarcar todos",
         "user_studies.marked": "{marked} de {count} estudos marcados.",
+        "user_studies.load_count": "Carregar {count} estudos",
         "study.whole_studies": (
             "Links que abrem um só capítulo: {count} de {total}. Carregar os estudos inteiros?\n\n"
             "Sim: todos os capítulos de cada estudo. Não: só os capítulos dos links."
@@ -1146,12 +1162,12 @@ STRINGS: dict[str, dict[str, str]] = {
             "tornando pausar e retomar rápido."
         ),
         "batch.whole_studies": "Carregar estudos inteiros ({count} de {total} links apontam para um capítulo)",
-        "batch.start": "Iniciar importação em lote",
+        "batch.start": "Iniciar importação",
         "batch.stop": "Parar",
         "batch.stopping": "Parando após concluir o lote atual…",
         "batch.resume": "Continuar ({count} restantes)",
-        "batch.retry_failed": "Tentar falhas novamente ({count})",
-        "batch.browse": "Ver notas no Navegador",
+        "batch.retry_failed": "Tentar falhas ({count})",
+        "batch.browse": "Ver no Navegador",
         "batch.no_items": "Adicione links de estudos, arquivos .pgn ou uma lista JSON primeiro.",
         "batch.fetching": "Lote {batch}/{total_batches} · baixando {count} estudos ({workers} por vez)… {done}/{total}",
         "batch.reading_files": "Lote {batch}/{total_batches} · lendo {count} arquivos… {done}/{total}",
@@ -1175,6 +1191,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "batch.done_all_skipped": "Todos os {count} estudos já estão na sua coleção.",
         "batch.undo": "Importação em lote ({batch}/{total_batches})",
         "batch.close_running": "Aguarde o lote atual terminar de parar antes de fechar.",
+        "batch.section_options": "Opções da importação",
+        "batch.stat_done": "Processados: <b>{done}/{total}</b>",
+        "batch.stat_created": "<b>+{created}</b> novas",
+        "batch.stat_updated": "<b>{updated}</b> atualizadas",
+        "batch.stat_skipped": "<b>{skipped}</b> pulados",
+        "batch.stat_errors": "<b>{errors}</b> erros",
+        "batch.log_title": "Registro de atividade",
+        "batch.log_errors_only": "Somente erros",
+        "batch.copy_log": "Copiar log",
+        "batch.log_copied": "Log copiado para a área de transferência.",
+        "batch.batch_size_hint": "Salvo no Anki ao fim de cada lote",
+        "cc.paste_placeholder": '[Event "…"]\n1. e4 e5 2. Nf3 Nc6 …',
+        "cc.paste_load": "Carregar PGN",
         "menu.update_studies": "Atualizar estudos importados do Lichess",
         "menu.update_studies_tip": (
             "Baixa os que mudaram no Lichess desde a última atualização: os capítulos alterados "
@@ -1422,7 +1451,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "última atualização, e atualiza as notas cujo capítulo mudou."
         ),
         "source.more": "Mais fontes",
-        "token.create": "Criar um token no Lichess",
+        "token.create": "Criar token no Lichess",
         "token.create_tip": "Abre a página de tokens do Lichess com os escopos study:read e puzzle:read marcados.",
         "token.intro": (
             "Os estudos não precisam dele. Fica salvo em texto puro na configuração do add-on "
@@ -1439,11 +1468,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "token.show_text": "Mostrar",
         "token.verify": "Verificar",
         "token.checking": "Verificando com o Lichess…",
-        "token.valid": "✓ Conta {user} · escopos: {scopes}",
-        "token.invalid": "✗ O Lichess não conhece este token: digitado errado, revogado ou expirado.",
-        "token.missing_scope": "⚠ Falta o escopo {scopes}: crie um token com ele marcado.",
+        "token.valid": "Válido — conta {user} · escopos: {scopes}",
+        "token.invalid": "Inválido — o Lichess não reconhece este token (digitado errado, revogado ou expirado).",
+        "token.missing_scope": "Falta o escopo {scopes}: crie um token com ele marcado.",
         "token.extra_scopes": (
-            "⚠ Ele também permite {scopes}. O add-on só precisa de {needed}, e o token fica "
+            "Aviso: ele também permite {scopes}. O add-on só precisa de {needed}, e o token fica "
             "salvo em texto puro: melhor um token só com esses."
         ),
         "token.check_failed": "Não deu para verificar o token ({error}). Você pode salvar assim mesmo.",
@@ -1451,8 +1480,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "token.save": "Salvar",
         "token.save_anyway": "Salvar assim mesmo",
         "token.remove": "Remover token",
-        "token.status_user": "Token do Lichess: ✓ {user}",
-        "token.status_saved": "Token do Lichess: ✓ salvo",
+        "token.status_user": "Conta conectada: {user}",
+        "token.status_saved": "Token do Lichess salvo",
         "token.rate_hint": (
             "Dica: com o seu token do Lichess (aba Puzzles) o limite de downloads é de "
             "3 de cada vez por conta, em vez de 1 de cada vez por IP."
@@ -1515,6 +1544,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "recent.you": "Você",
         "recent.speed": "Ritmo",
         "recent.analysis": "Análise",
+        "recent.yes": "Sim",
         "recent.win": "Vitória",
         "recent.loss": "Derrota",
         "recent.draw": "Empate",

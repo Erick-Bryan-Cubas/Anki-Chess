@@ -24,6 +24,8 @@ class ImportPresetButton(QPushButton):
         super().__init__(tr("presets.title"), parent)
         self.setObjectName("ankiChessImportPresets")
         self.setAutoDefault(False)
+        self.setMinimumHeight(30)
+        self.setStyleSheet("QPushButton { padding-left: 14px; padding-right: 26px; }")
         self.setToolTip(tr("presets.tip"))
         self.current_page = current_page
         self.preset_menu = QMenu(self)
