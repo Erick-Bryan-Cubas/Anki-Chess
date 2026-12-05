@@ -47,7 +47,7 @@ export class GameStore {
   #activeTimeouts = new Set<ReturnType<typeof setTimeout>>();
 
   // --- Board State ---
-  cg?: Api;
+  cg = $state.raw<Api | undefined>(undefined);
 
   // --- State variables ---
 

@@ -4,8 +4,6 @@
   import { slide } from 'svelte/transition';
   import CustomInputs from './uiUtility/CustomInputs.svelte';
   import { getContext } from 'svelte';
-  import IconArrowSplit from '~icons/material-symbols/arrow-split';
-  import IconSearchGear from '~icons/material-symbols/search-gear';
   import { handleUserMove } from '$features/chessJs/puzzleLogic';
   import { moveAudio } from '$features/audio/audio';
   import { uiText } from '$utils/configs/language';
@@ -56,7 +54,6 @@
       <CustomInputs
         type="number"
         label={uiText('Lines', 'Linhas')}
-        icon={IconArrowSplit}
         value={config.analysisLines}
         min={1}
         max={5}
@@ -66,7 +63,6 @@
       <CustomInputs
         type="number"
         label={uiText('Time', 'Tempo')}
-        icon={IconSearchGear}
         value={config.analysisTime}
         min={1}
         max={300}
@@ -132,9 +128,18 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px 10px;
+    gap: 4px 8px;
     margin-bottom: 6px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
+
+    :global(.control-item) {
+      gap: 5px;
+    }
+
+    :global(.label) {
+      font-size: 0.76rem;
+      color: var(--text-soft);
+    }
   }
 
   .engine-meta {

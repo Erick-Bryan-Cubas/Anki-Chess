@@ -549,7 +549,7 @@ export function getMenuData(
     {
       type: 'action',
       icon: IconInfo,
-      label: 'Help Menu',
+      label: uiText('Help Menu', 'Ajuda'),
       action: () => {
         setHelpOpen(true);
       },
@@ -569,8 +569,11 @@ function getSaveMenuItemData(): MenuItem[] {
       {
         type: 'action',
         disabled: !userConfig.saveDue,
-        tooltip: 'Save these settings to the current Anki card template.',
-        label: 'Save Config',
+        tooltip: uiText(
+          'Save these settings to the current Anki card template.',
+          'Salva estas configurações no modelo de cartão atual do Anki.',
+        ),
+        label: uiText('Save Config', 'Salvar configurações'),
         icon: IconSave,
         danger: userConfig.saveDue,
         action: () => userConfig.save(),
@@ -584,8 +587,11 @@ function getSaveMenuItemData(): MenuItem[] {
       },
       {
         type: 'action',
-        tooltip: 'Copy the HTML for the Front Template, including the current settings.',
-        label: 'Copy Config',
+        tooltip: uiText(
+          'Copy the HTML for the Front Template, including the current settings.',
+          'Copia o HTML do modelo da frente com as configurações atuais.',
+        ),
+        label: uiText('Copy Config', 'Copiar configurações'),
         icon: IconCopy,
         danger: userConfig.saveDue,
         action: () => userConfig.save(),

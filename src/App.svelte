@@ -82,12 +82,10 @@
   });
 
   $effect(() => {
-    // Automatically apply or remove the class on the body tag
-    if (userConfig.opts.lightMode) {
-      document.body.classList.add('light-theme');
-    } else {
-      document.body.classList.remove('light-theme');
-    }
+    // Apply on <html> (survives Anki overwriting body.className) and <body> (back-compat)
+    const light = userConfig.opts.lightMode;
+    document.documentElement.classList.toggle('light-theme', light);
+    document.body.classList.toggle('light-theme', light);
   });
 
   $effect(() => {

@@ -79,6 +79,7 @@
   });
 
   $effect(() => {
+    document.documentElement.classList.toggle('light-theme', userConfig.opts.lightMode);
     document.body.classList.toggle('light-theme', userConfig.opts.lightMode);
     document.documentElement.style.setProperty('--board-max', `${userConfig.opts.boardSize}px`);
     // No player bars on a structure

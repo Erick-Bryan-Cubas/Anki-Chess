@@ -294,7 +294,50 @@
   input:checked + .slider { background-color: #2196f3; }
   input:checked + .slider:before { transform: translateX(16px); }
 
-  .number-stepper { display: flex; align-items: center; gap: 5px; color: var(--text-primary, grey); background: var(--surface-hover, #f0f0f0); border-radius: 4px; padding: 2px; .step-btn { @include unselectable; display: flex; align-items: center; justify-content: center; border: none; color: var(--surface-primary, grey); background: var(--text-muted, #fff); cursor: pointer; width: 20px; height: 20px; border-radius: 3px; font-weight: bold; &:hover { background: var(--text-muted); } &:active { background: #2196f3; } } .step-input { all: unset; font-size: 0.8rem; min-width: 20px; max-width: 40px; text-align: center; color: inherit; background: transparent; cursor: text; &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; } appearance: textfield; -moz-appearance: textfield; } }
+  .number-stepper {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--text-primary);
+    background: var(--surface-primary);
+    border: 1px solid var(--line-soft);
+    border-radius: 5px;
+    padding: 2px;
+    .step-btn {
+      @include unselectable;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      color: var(--text-primary);
+      background: var(--surface-hover);
+      cursor: pointer;
+      width: 20px;
+      height: 20px;
+      border-radius: 3px;
+      font-weight: 600;
+      transition: background-color 110ms #{$ease-fluent};
+      @include can-hover {
+        &:hover { background: var(--chip-bg); }
+      }
+      &:active { background: var(--accent-soft); color: var(--accent); }
+    }
+    .step-input {
+      all: unset;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+      min-width: 18px;
+      max-width: 34px;
+      text-align: center;
+      color: inherit;
+      background: transparent;
+      cursor: text;
+      &::-webkit-outer-spin-button,
+      &::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+      appearance: textfield;
+      -moz-appearance: textfield;
+    }
+  }
 
   /* --- Select Control --- */
   .selector-wrapper {
