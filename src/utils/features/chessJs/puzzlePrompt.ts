@@ -767,7 +767,20 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
     firstPiece?.type === 'r' &&
     ((mover === 'w' && first.to[1] === '7') || (mover === 'b' && first.to[1] === '2'));
 
-  const horizon = Math.min(moves.length, 12);
+  // Games/studies starting from the initial chess position are opening lines unless
+  // they are a very short checkmate trap (<= 10 plies, e.g. Fool's / Scholar's / Legal's mate).
+  if (isFromStartpos && moves.length > 10) {
+    return 'opening_line';
+  }
+
+  // For FEN exercises/puzzles up to 24 plies (12 full moves), inspect the full line so
+  // windmills, king hunts, and long forcing combinations resolve cleanly.
+  const baseHorizon = isFromStartpos ? 10 : moves.length <= 24 ? moves.length : 16;
+  let horizon = Math.min(moves.length, baseHorizon);
+  const seenPositions = new Map<string, number>();
+  const posKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
+  seenPositions.set(posKey(startFen), 1);
+
   let matePly: number | null = null;
   let matePiece: PieceSymbol | null = null;
   let mateBackRank = false;
@@ -780,6 +793,9 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
   let hasFork = false;
   let hasPinSkewer = false;
   let trappedCreated = false;
+  let stalemateSaving = false;
+  let threefoldDraw = false;
+  let repeatedWithChecks = false;
   let drawEnd = false;
   let consecutiveChecks = 0;
   let maxConsecChecks = 0;
@@ -789,12 +805,6 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
   let capturedQueenWithoutLosingOwn = false;
   let oppCapturedOnPrev = false;
 
-  // Games/studies starting from the initial chess position are opening lines unless
-  // they are a very short checkmate trap (<= 10 plies, e.g. Fool's / Scholar's / Legal's mate).
-  if (isFromStartpos && moves.length > 10) {
-    return 'opening_line';
-  }
-
   for (let i = 0; i < horizon; i++) {
     const mv = moves[i];
     const isMover = mv.turn === mover;
@@ -803,8 +813,16 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
     const movedPiece = before.get(mv.from);
     const capturedPiece = before.get(mv.to);
 
-    if (mv.isStalemate || mv.isThreefoldRepetition) {
-      drawEnd = true;
+    const key = posKey(mv.after);
+    const posCount = (seenPositions.get(key) ?? 0) + 1;
+    seenPositions.set(key, posCount);
+
+    if (mv.isStalemate) {
+      if (startMatDiff <= 1) stalemateSaving = true;
+      break;
+    }
+    if (mv.isThreefoldRepetition) {
+      threefoldDraw = true;
       break;
     }
     if (mv.isDraw && startMatDiff <= -2) {
@@ -826,6 +844,7 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
       if (mv.isCheck) {
         consecutiveChecks++;
         maxConsecChecks = Math.max(maxConsecChecks, consecutiveChecks);
+        if (posCount >= 2) repeatedWithChecks = true;
         const oppKing = findKingSquare(after, opp);
         if (oppKing) {
           const attackers = after.attackers(oppKing, mover);
@@ -879,9 +898,15 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
       }
       oppCapturedOnPrev = false;
     } else {
+      if (posCount >= 2 && consecutiveChecks >= 2) repeatedWithChecks = true;
       oppCapturedOnPrev = !!capturedPiece;
       const diff = materialBalance(after, mover) - startMatDiff;
       if (diff < minMatDrop) minMatDrop = diff;
+    }
+
+    // Do not stop mid-check-chain on longer fragments
+    if (i === horizon - 1 && horizon < moves.length && horizon < 24 && consecutiveChecks >= 2) {
+      horizon = Math.min(moves.length, horizon + 2);
     }
 
     if (!isMover || i === horizon - 1) {
@@ -908,8 +933,13 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
     return 'mate_sequence';
   }
 
-  // 2. Saving / Drawing resources (stalemate, perpetual, drawing when down or equal material)
-  if ((drawEnd && endMatGain <= 0 && !hasPromotion) || (maxConsecChecks >= 4 && endMatGain <= 0)) {
+  // 2. Saving / Drawing resources (stalemate, real perpetual repetition, or draw when down/equal)
+  const endsInPerpetual = repeatedWithChecks && consecutiveChecks >= 2 && endMatGain <= 0;
+  if (
+    (stalemateSaving || threefoldDraw || drawEnd || endsInPerpetual) &&
+    endMatGain <= 0 &&
+    !hasPromotion
+  ) {
     return 'draw_saving';
   }
 
@@ -939,6 +969,9 @@ function detectCategory(startFen: string, moves: CustomPgnMove[], mover: Color):
 
   // 6. Quiet / strategic trap (e.g. trapping a low-mobility piece even if line stops before capture)
   if (trappedCreated) return 'trapped_piece';
+
+  // 6b. Relentless non-repeating check attack (line stops at winning attack before mate)
+  if (maxConsecChecks >= 3 && !startEndgame) return 'kingside_attack';
 
   // 7. Defensive precision
   if (startInCheck) return 'escape_check';

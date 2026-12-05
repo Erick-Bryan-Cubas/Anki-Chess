@@ -1,5 +1,10 @@
 ## Changelog
 
+### Version 1.7.6 (Fork)
+
+* **Contextual puzzle prompts**: instead of a generic "Solve the position" label, the review status card shows the side to move (**White to move** / **Black to move**) and a tailored, spoiler-free coaching prompt selected from 87 curated phrases across 34 chess categories (checkmates, trapped and hanging pieces, forks, pins, sacrifices, intermezzos, draw-saving resources, endgames, opening lines, and strategic plans) in English and Brazilian Portuguese. Works automatically on existing cards too.
+* **Refreshed desktop dialogs**: unified native styling across the importer, batch importer, template manager, settings, puzzle sync, and recent-games dialogs, with drag-and-drop support, one-click log copy, and persisted window sizes.
+
 ### Version 1.7.5 (Fork)
 
 * **Bulk batch importer**: importing 10 or more studies at once (from links, `.pgn` files, or a JSON deck list — or anytime from **More sources → Batch import…**) now uses a dedicated batch pipeline instead of the interactive chapter table. Downloads run up to **3 in parallel with a Lichess token** (1 without), commit to Anki in configurable batches while saving `Last-Modified` versions, skip already-imported studies before downloading, and support **Stop**, **Resume**, and **Retry failed**.

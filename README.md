@@ -19,9 +19,13 @@ It is an independent continuation of [TowelSniffer's Anki-Chess 2.0](https://git
 - Template manager with per-card settings, import presets and a custom board theme.
 - Interface in English and Brazilian Portuguese.
 
-| Study importer | Template manager |
+| Study importer | Batch importer |
 |---|---|
-| ![Study importer](docs/ankiweb/study-importer.png) | ![Template manager](docs/ankiweb/template-manager.png) |
+| ![Study importer](docs/ankiweb/study-importer.png) | ![Batch importer](docs/ankiweb/batch-importer.png) |
+
+| Contextual puzzle prompts | Template manager |
+|---|---|
+| ![Contextual puzzle prompts](docs/ankiweb/puzzle-prompts.png) | ![Template manager](docs/ankiweb/template-manager.png) |
 
 ## Installation
 

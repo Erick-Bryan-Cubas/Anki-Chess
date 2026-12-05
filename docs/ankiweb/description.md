@@ -9,19 +9,27 @@ Turn chess studies, puzzles, and games into interactive flashcards you can play 
 ## What's new compared to the original add-on
 
 - **Works on its own** — The add-on ships the AnkiChess card template and Stockfish, installs them in your collection and keeps your cards up to date, without the original Companion add-on. Anki disables the original when this one is installed, because both change the same note types.
-- **Importer** — Lichess studies, PGN files, and pasted PGN with a board preview of each chapter; your Lichess puzzle history; training cards from your Chess.com and Lichess games. Chapters you imported before are found and updated instead of duplicated, quickly even in large collections.
+- **Importer and batch import** — Lichess studies, PGN files, and pasted PGN with a board preview of each chapter; your Lichess puzzle history; training cards from your Chess.com and Lichess games. Importing many studies at once (links, `.pgn` files, or a JSON course/deck list) switches to a dedicated **batch importer** that downloads up to 3 studies in parallel with a Lichess token, commits incrementally, skips already-imported studies, and supports **Stop**, **Resume**, and **Retry failed**. Updating imported studies checks `Last-Modified` timestamps so only changed studies are downloaded again.
 - **Template manager and settings** — Save settings per card template, search for options, and copy settings between templates. Save named **import presets**, create a **custom board theme**, and choose how many mistakes a puzzle card allows before it asks you to retry. The **AnkiChess** button in Anki's top toolbar opens the importer, the template manager, and the settings (language, Lichess token, puzzle sync).
-- **English and Brazilian Portuguese** — The importer, template manager, and settings are available in both languages.
-- **Clearer cards** — Legal moves show a **soft dot** that darkens the square, as on Chess.com, so they stay visible on any board theme; captures show a ring around the piece. The **puzzle status** ("Solve the position", "Incorrect move", "Solved") stays at the top of the comments while they scroll. A puzzle solved with a hint keeps an **amber result**, so you can tell when to practice it again.
+- **English and Brazilian Portuguese** — The importer, batch importer, template manager, settings, and in-card prompts are available in both languages.
+- **Clearer cards and contextual puzzle prompts** — Instead of a generic "Solve the position" label, each card shows the **side to move** (*White to move* / *Black to move*) and a **spoiler-free coaching prompt** matched to the position's motif (checkmate nets, trapped or hanging pieces, forks, pins, sacrifices, intermezzos, draw-saving resources, endgames, opening lines, and strategic plans — working automatically on existing cards too). Legal moves show a **soft dot** that darkens the square, as on Chess.com, so they stay visible on any board theme; captures show a ring around the piece. The puzzle status stays pinned at the top of the comments while they scroll, and a puzzle solved with a hint keeps an **amber result** so you know when to practice it again.
 - **Fast from the first card to the last** — Each card cleans up the one shown before it, so memory use stays flat through a long review and the arrow keys respond as on the first card. Stockfish starts once per review and the next cards reuse it, so their analysis shows right away. Games with many variations, such as a game analysed by Lichess, open about ten times faster.
 
 ## Screenshots
 
-**Study importer** · Select and preview chapters, then save your import options as a preset.
+**Contextual puzzle prompts** · Side to move and a motif-aware coaching prompt right above the board during review.
+
+![AnkiChess card review showing the side to move and contextual tactical coaching prompt](https://raw.githubusercontent.com/Erick-Bryan-Cubas/Anki-Chess/main/docs/ankiweb/puzzle-prompts.png)
+
+**Study importer** · Select and preview chapters on the board, then save your import options as a preset.
 
 ![Study importer in Anki Desktop showing a chapter list, board preview, and Presets](https://raw.githubusercontent.com/Erick-Bryan-Cubas/Anki-Chess/main/docs/ankiweb/study-importer.png)
 
-**Manage templates** · Set how many mistakes a puzzle card can tolerate.
+**Batch study importer** · Import dozens or hundreds of Lichess studies in parallel batches with live progress, activity log, Pause/Resume, and Retry failed.
+
+![Batch study importer in Anki Desktop showing bulk options, progress bar, and batch log](https://raw.githubusercontent.com/Erick-Bryan-Cubas/Anki-Chess/main/docs/ankiweb/batch-importer.png)
+
+**Manage templates** · Set how many mistakes a puzzle card can tolerate and customize each card template.
 
 ![Template manager in Anki Desktop showing puzzle hints and the per-card mistake limit](https://raw.githubusercontent.com/Erick-Bryan-Cubas/Anki-Chess/main/docs/ankiweb/template-manager.png)
 

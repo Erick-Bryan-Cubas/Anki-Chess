@@ -126,6 +126,35 @@ def capture(app, mw, base):
     shot(window, "study-importer")
     window.close()
 
+    batch_mod = importlib.import_module(f"{ADDON_ID}.batch_dialog")
+    batch_import = importlib.import_module(f"{ADDON_ID}.batch_import")
+    sample_items = [
+        batch_import.BatchItem(
+            study_id=f"demo{idx:04d}",
+            label=f"demo{idx:04d}",
+        )
+        for idx in range(1, 31)
+    ]
+    batch_dlg = batch_mod.BatchImportDialog(mw, items=sample_items)
+    batch_dlg.resize(700, 580)
+    batch_dlg.concurrency_label.setText("Lichess token saved: downloading up to 3 studies in parallel.")
+    batch_dlg.token_btn.hide()
+    batch_dlg.totals.update(done=15, total=30, created=94, updated=6, unchanged=12, skipped_studies=0, errors=0)
+    batch_dlg.progress.setRange(0, 30)
+    batch_dlg.progress.setValue(15)
+    batch_dlg.pct_label.setText("50%")
+    batch_dlg.status_label.setText("Batch 2/2: downloading 15 studies (up to 3 in parallel)…")
+    batch_dlg.start_btn.setText("Stop")
+    batch_mod.style_danger(batch_dlg.start_btn)
+    batch_dlg.copy_log_btn.setEnabled(True)
+    batch_dlg._update_counts()
+    batch_dlg._append_log("Loaded 30 studies from deck list (2 batches of 15).")
+    batch_dlg._append_log("Batch 1/2: 15 studies saved (+94 new, 6 updated, 12 up to date).")
+    batch_dlg._append_log("Downloading batch 2/2 (studies 16–30)…")
+    batch_dlg.show()
+    shot(batch_dlg, "batch-importer")
+    batch_dlg.close()
+
     settings = importlib.import_module(f"{ADDON_ID}.settings")
     dialog = settings.SettingsDialog(mw)
     dialog.tabs.setCurrentIndex(dialog.account_tab)
@@ -181,14 +210,16 @@ def capture(app, mw, base):
 
     deck = mw.col.decks.id("Chess::Tactics")
     note = mw.col.new_note(model)
-    note["PGN"] = importer.anki_ops.pgn_to_field(TEST_PUZZLE.format(title="Find the tactic for Black"))
-    note["textField"] = "<h3>Find the tactic for Black</h3><p>Black to play and win material.</p>"
+    note["PGN"] = importer.anki_ops.pgn_to_field(TEST_PUZZLE.format(title="Tactical Motif · Exchange"))
+    note["textField"] = "<h3>Sicilian Defense · Tactical Motif</h3><p>Middlegame exercise from an annotated game.</p>"
     mw.col.add_note(note, deck)
     mw.col.decks.select(deck)
     mw.reset()
     mw.moveToState("review")
     web = mw.web
-    wait_for(web, "Boolean(document.querySelector('cg-board piece'))")
+    wait_for(web, "Boolean(document.querySelector('cg-board piece')) && Boolean(document.querySelector('.review-status p.prompt'))")
+    pause(350)
+    shot(mw, "puzzle-prompts")
     js(web, "document.querySelector('#hint-button').click()")
     square(web, "f5")
     square(web, "d3")
@@ -198,6 +229,7 @@ def capture(app, mw, base):
     wait_for(web, "Boolean(document.querySelector('[data-score=assisted]'))")
     mw.reviewer._showAnswer()
     wait_for(web, "Boolean(document.querySelector('#pgnViewer')) && Boolean(document.querySelector('[data-score=assisted]'))")
+    pause(600)
     shot(mw, "assisted-review")
 
 

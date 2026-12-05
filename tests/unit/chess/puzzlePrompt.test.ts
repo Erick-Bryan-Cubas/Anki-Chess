@@ -164,12 +164,31 @@ describe('puzzle prompt classification', () => {
     expect(under.category).toBe('underpromotion');
   });
 
-  test('detects stalemate / draw-saving resource', () => {
+  test('detects stalemate / draw-saving resource without misclassifying windmills or long attacks', () => {
     // White is down a Queen, sacrifices Rook on g8+ -> Kxg8 leaves Kh1 stalemated!
     const saveDraw = classifyPgn(
       '[FEN "7k/6R1/8/8/8/7p/5q1P/7K w - - 0 1"]\n[SetUp "1"]\n\n1. Rg8+ Kxg8 *',
     );
     expect(saveDraw.category).toBe('draw_saving');
+
+    // Genuine perpetual check repetition while down material (Nf2+ Kg1 Nh3+ Kh1 Nf2+)
+    const perpetual = classifyPgn(
+      '[FEN "6k1/5ppp/8/8/8/6q1/5rPP/6RK b - - 0 1"]\n[SetUp "1"]\n\n1... Qxg2+ 2. Rxg2 Rf1+ 3. Rg1 Rxg1+ 4. Kxg1 *',
+    );
+    expect(perpetual.category).not.toBe('draw_saving'); // Black loses material without repeating
+
+    const realPerpetual = classifyPgn(
+      '[FEN "6k1/5ppp/8/8/6n1/8/6PP/Q3R2K b - - 0 1"]\n[SetUp "1"]\n\n1... Nf2+ 2. Kg1 Nh3+ 3. Kh1 Nf2+ 4. Kg1 Nh3+ *',
+    );
+    expect(realPerpetual.category).toBe('draw_saving');
+
+    // Torre vs Lasker (Moscow 1925) Windmill: 20-ply sacrifice + discovered-check windmill ending +3!
+    const windmill = classifyPgn(
+      '[FEN "r3rnk1/pb3pp1/3pp2p/1q4BQ/1P1P4/4N1R1/P4PPP/4R1K1 w - - 0 1"]\n[SetUp "1"]\n\n' +
+        '1. Bf6 Qxh5 2. Rxg7+ Kh8 3. Rxf7+ Kg8 4. Rg7+ Kh8 5. Rxb7+ Kg8 6. Rg7+ Kh8 7. Rg5+ Kh7 8. Rxh5 Kg6 9. g4 Kxf6 10. Rxh6+ Ng6 *',
+    );
+    expect(windmill.category).toBe('discovered_attack');
+    expect(windmill.category).not.toBe('draw_saving');
   });
 
   test('detects opening lines from starting position even when a long game wins material later', () => {
