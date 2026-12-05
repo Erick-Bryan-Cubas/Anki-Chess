@@ -36,33 +36,23 @@ export function areMovesEqual(
   return move1.before === move2.before && move1.after === move2.after;
 }
 
-export function isMoveLegal(moveInput: MoveInput, fen: string): boolean {
-  const tempChess = new Chess(fen);
-  const legalMoves = tempChess.moves({ verbose: true });
-
-  if (typeof moveInput === 'string') {
-    // lan or san
-    return legalMoves.some(
-      (move) => move.san === moveInput || move.lan === moveInput,
-    );
-  } else {
-    // chess.js move object
-    return legalMoves.some(
-      (move) =>
-        move.from === moveInput.from &&
-        move.to === moveInput.to &&
-        (!moveInput.promotion && !move.promotion || move.promotion === moveInput.promotion),
-    );
+export function getLegalMove(moveInput: MoveInput, fen: string): Move | null {
+  try {
+    const tempChess = new Chess(fen);
+    const res = tempChess.move(moveInput);
+    if (!res) return null;
+    if (typeof moveInput !== 'string') {
+      // Keep strict promotion checking: promotion moves require a promotion piece, non-promotions must not pass one
+      if (Boolean(moveInput.promotion) !== Boolean(res.promotion)) return null;
+    }
+    return res;
+  } catch {
+    return null;
   }
 }
 
-export function getLegalMove(moveInput: MoveInput, fen: string): Move | null {
-  if (!isMoveLegal(moveInput, fen)) {
-    return null;
-  }
-
-  const tempChess = new Chess(fen);
-  return tempChess.move(moveInput);
+export function isMoveLegal(moveInput: MoveInput, fen: string): boolean {
+  return getLegalMove(moveInput, fen) !== null;
 }
 
 export function isPromotion(orig: Square, dest: Square, fen: string): boolean {
@@ -83,23 +73,30 @@ export function isPromotion(orig: Square, dest: Square, fen: string): boolean {
   return false;
 }
 
+let cachedDestsFen = '';
+let cachedDestsMap: Map<Square, Square[]> | null = null;
+
 /**
- * Maps valid legal move destinations
+ * Maps valid legal move destinations (cached for the active FEN).
  */
 export function toDests(fen: string): Map<Square, Square[]> {
-  function isMoveObject(move: object): move is Move {
-    return typeof move === 'object' && move !== null;
+  if (fen === cachedDestsFen && cachedDestsMap) {
+    return cachedDestsMap;
   }
   const dests = new Map<Square, Square[]>();
   const tempChess = new Chess(fen);
-  SQUARES.forEach((s) => {
+  for (const s of SQUARES) {
+    const piece = tempChess.get(s);
+    if (!piece || piece.color !== tempChess.turn()) continue;
     const ms = tempChess.moves({ square: s, verbose: true });
-    const moveObjects = ms.filter(isMoveObject);
-    if (moveObjects.length)
+    if (ms.length) {
       dests.set(
         s,
-        moveObjects.map((m) => m.to),
+        ms.map((m) => m.to),
       );
-  });
+    }
+  }
+  cachedDestsFen = fen;
+  cachedDestsMap = dests;
   return dests;
 }

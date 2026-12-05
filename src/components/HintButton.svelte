@@ -40,7 +40,7 @@
     <IconHint />
     {#if labelled}<span class="label">{uiText('Hint', 'Dica')}</span>{/if}
     {#if gameStore.hintLevel}
-      <span class="level">{gameStore.hintLevel}</span>
+      <span class="level">{labelled ? `${gameStore.hintLevel}/3` : gameStore.hintLevel}</span>
     {/if}
   </button>
 {/if}
@@ -53,11 +53,13 @@
 
     .level {
       position: absolute;
-      top: 1px;
+      top: 2px;
       right: 3px;
-      font-size: 0.6rem;
-      font-weight: bold;
+      font-size: 0.62rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
       line-height: 1;
+      color: var(--status-assisted);
     }
 
     &.pill {
@@ -65,9 +67,12 @@
 
       .level {
         position: static;
-        margin-left: -2px;
+        margin-left: 0;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--status-assisted) 18%, transparent);
         font-size: 0.7rem;
-        opacity: 0.75;
+        color: var(--status-assisted);
       }
     }
   }

@@ -1,5 +1,11 @@
 ## Changelog
 
+### Version 1.7.7 (Fork)
+
+* **Faster card transitions and navigation**: the card bundle and stylesheet now initialize once per Anki review session (eliminating duplicate `<style>` injections and full script re-evaluation on every flip), Front → Back flips reuse the already-augmented PGN tree, `PgnViewer` delegates events and auto-scrolls once instead of per variation, legal destinations are cached and decoupled from Stockfish arrow ticks, and `card_will_show` skips non-chess cards immediately.
+* **Refined desktop reviewer UI**: unified Fluent-inspired surfaces, subtle borders, flat CommandBar toolbars, cleaner board frame and player bars, readable upright PGN comments clearly distinguished from variations, and wrong-move feedback that keeps the tactical prompt visible.
+* **Improved Stockfish analysis & keyboard ergonomics**: fixed per-line MultiPV evaluation colors, clickable engine lines to explore moves on the board, search depth display (`dN`), Last move button (`End`/`↑`), `F` (flip), `S` (Stockfish), `Esc` (close menus/promotion), standard `Q-R-B-N` promotion picker, and full Brazilian Portuguese labels in the reviewer toolbar.
+
 ### Version 1.7.6 (Fork)
 
 * **Contextual puzzle prompts**: instead of a generic "Solve the position" label, the review status card shows the side to move (**White to move** / **Black to move**) and a tailored, spoiler-free coaching prompt selected from 87 curated phrases across 34 chess categories (checkmates, trapped and hanging pieces, forks, pins, sacrifices, intermezzos, draw-saving resources, endgames, opening lines, and strategic plans) in English and Brazilian Portuguese. Works automatically on existing cards too.

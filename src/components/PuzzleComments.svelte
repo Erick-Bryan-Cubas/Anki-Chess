@@ -82,23 +82,23 @@
   .puzzleComments {
     display: flex;
     flex-direction: column;
-    gap: 0.5em;
-    padding: 0.6em;
-    font-size: 1.05em;
-    line-height: 1.45;
+    gap: 8px;
+    padding: 10px 12px;
+    font-size: 0.875rem;
+    line-height: 1.48;
 
     .entry {
       --accent: var(--text-muted);
       display: flex;
       align-items: flex-start;
-      gap: 0.5em;
-      padding: 0.5em 0.7em;
+      gap: 8px;
+      padding: 8px 10px;
       background: var(--surface-secondary);
-      border: var(--border-thin);
+      border: 1px solid var(--line-soft);
       border-left: 3px solid var(--accent);
-      border-radius: var(--border-radius-global);
-      transition: opacity 0.3s ease;
-      animation: entry-in 0.25s ease-out;
+      border-radius: 6px;
+      transition: opacity 167ms #{$ease-fluent};
+      animation: entry-in 167ms #{$ease-fluent};
 
       // Older comments step back so the latest one stands out
       &:not(:last-child) {

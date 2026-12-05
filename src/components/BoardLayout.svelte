@@ -73,7 +73,7 @@
       background: var(--surface-primary);
       color: var(--text-primary);
       border: var(--border-thin);
-      border-radius: var(--border-radius-global);
+      border-radius: var(--radius-container);
       // As tall as the board's column, with its margin: taller would move the board
       max-height: calc(var(--board-size) + $player-bar * 2 - 1px);
       overflow-x: hidden;

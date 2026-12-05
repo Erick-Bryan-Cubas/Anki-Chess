@@ -8,6 +8,7 @@ import HelpWrapper from '$components/HelpWrapper.svelte';
 import '$scss/app.scss';
 import { devPgn, devBoardMode, devText } from '$configs/defaults';
 import { perfMark, perfReset } from '$utils/perf';
+import { userConfig } from '$stores/userConfig.svelte';
 
 /*
  * Anki desktop keeps its webview for the whole review and replaces the card's HTML on each
@@ -74,6 +75,7 @@ const mountApp = () => {
   const userTextFromAnki = import.meta.env.DEV ? devText : (textDiv?.innerHTML ?? '');
 
   unmountPrevious();
+  userConfig.refresh();
 
   // A pawn structure (a FEN with no moves) is rebuilt on its own board, without chess.js
   const app = mount(isStructurePgn(pgnContent) ? StructureApp : App, {

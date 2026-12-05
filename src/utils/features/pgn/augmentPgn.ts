@@ -69,11 +69,12 @@ export function augmentPgnTree(
     }
 
 
-    // One legal move generation for checkmate and stalemate (each generates the moves
-    // only on its side of the check), and isDraw from them instead of generating again
-    const isCheck = chess.inCheck();
-    const isCheckmate = chess.isCheckmate();
-    const isStalemate = chess.isStalemate();
+    // chess.js already computes check / checkmate when formatting SAN ('+' / '#').
+    // Stalemate is impossible on non-leaf moves of a legal PGN (a legal move follows it).
+    const san = moveResult.san;
+    const isCheckmate = san.endsWith('#');
+    const isCheck = isCheckmate || san.endsWith('+');
+    const isStalemate = i === moves.length - 1 && !isCheck && chess.isStalemate();
     const isThreefoldRepetition = chess.isThreefoldRepetition();
     const isDraw =
       chess.isDrawByFiftyMoves() || isStalemate || chess.isInsufficientMaterial() || isThreefoldRepetition;
@@ -108,7 +109,7 @@ export function augmentPgnTree(
         chess.undo();
         // Pass the map down recursively; the variation replaces this move
         augmentPgnTree(variation, variationPath, chess, mapToPopulate, previous, line);
-        chess.move(move.notation.notation);
+        chess.move({ from: moveResult.from, to: moveResult.to, promotion: moveResult.promotion });
       });
     }
   }

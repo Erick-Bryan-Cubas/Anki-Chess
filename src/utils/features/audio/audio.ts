@@ -53,7 +53,14 @@ function initAudio(): Map<Sounds, HTMLAudioElement> {
   return audioMap;
 }
 
-const audioMap: Map<Sounds, HTMLAudioElement> = initAudio();
+let audioMap: Map<Sounds, HTMLAudioElement> | null = null;
+
+function getAudioMap(): Map<Sounds, HTMLAudioElement> {
+  if (!audioMap) {
+    audioMap = initAudio();
+  }
+  return audioMap;
+}
 
 export function playSound(soundName: Sounds | 'click'): void {
   const muteAudio = untrack(() => userConfig.opts.muteAudio);
@@ -64,10 +71,12 @@ export function playSound(soundName: Sounds | 'click'): void {
     return;
   }
 
-  const audio = audioMap.get(soundName);
+  const audio = getAudioMap().get(soundName);
   if (audio) {
-    const clone = audio.cloneNode() as HTMLAudioElement;
-    clone.play().catch((e) => {
+    // Reuse the preloaded element when idle; clone only if overlapping rapid sounds
+    const player = audio.paused || audio.ended ? audio : (audio.cloneNode() as HTMLAudioElement);
+    if (player === audio) player.currentTime = 0;
+    player.play().catch((e) => {
       // This is expected before the first click
       if (e.name === 'NotAllowedError') {
         console.warn(

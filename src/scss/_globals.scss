@@ -1,19 +1,19 @@
 /* PRIMITIVES */
 
-/* raw palette */
-$palette-gray-900: #242424;
-$palette-gray-800: #2c2c2c;
+/* raw palette — aligned with Anki Desktop & Windows 11 dark/light surfaces */
+$palette-gray-900: #202020;
+$palette-gray-800: #2a2a2a;
 $palette-gray-84: #d6d6d6;
-$palette-gray-25: #404040;
+$palette-gray-25: #353535;
 
 $palette-light-900: #ffffff;
-$palette-light-800: #f0f0f0;
-$palette-light-84: #e0e0e0;
-$palette-light-25: #d5d5d5;
-$palette-light-text: #222222;
-$palette-light-muted: #666666;
+$palette-light-800: #f5f5f5;
+$palette-light-84: #e4e4e4;
+$palette-light-25: #eaeaea;
+$palette-light-text: #1c1c1c;
+$palette-light-muted: #616161;
 
-$palette-green-500: #557d38;
+$palette-green-500: #3d7a3c;
 $palette-moss-green: #a5d6a7;
 
 /* CG Board palette */
@@ -35,17 +35,19 @@ $board-size-calc: min(
 );
 $board-square-calc: calc($board-size-calc * 0.125);
 
-$button-size-calc: min(45px, $board-square-calc);
-$button-margin-calc: calc($board-square-calc * 0.04);
+$button-size-calc: min(36px, $board-square-calc);
+$button-margin-calc: 0px;
 
-/* shadows */
-$shadow-main: 0px 0px 3px 0px black;
-$shadow-strong: 0px 0px 3px 1px black;
-$shadow-grey: 0px 0px 3px 0px grey;
+/* shadows — calm Fluent 2 elevation */
+$shadow-main: 0 1px 3px rgba(0, 0, 0, 0.28);
+$shadow-strong: 0 6px 18px rgba(0, 0, 0, 0.42);
+$shadow-grey: 0 1px 4px rgba(0, 0, 0, 0.25);
 
-/* borders */
-$border-thin: 1px solid black;
-$border-radius-global: 4px;
+/* borders & radii — Fluent 2: 8px containers, 5px controls */
+$border-thin: 1px solid rgba(255, 255, 255, 0.09);
+$border-radius-global: 5px;
+$radius-container: 8px;
+$ease-fluent: cubic-bezier(0, 0, 0, 1);
 
 /* SEMANTIC VARIABLES */
 :root {
@@ -57,33 +59,41 @@ $border-radius-global: 4px;
   --shadow-main: #{$shadow-main};
   --shadow-strong: #{$shadow-strong};
 
-  /* shadows */
+  /* borders & radii */
   --border-thin: #{$border-thin};
   --border-radius-global: #{$border-radius-global};
+  --radius-container: #{$radius-container};
 
   /* Surfaces */
   --surface-primary: #{$palette-gray-900};
   --surface-secondary: #{$palette-gray-800};
-  --surface-interactive-hover: #{$palette-gray-84};
+  --surface-interactive-hover: #{$palette-gray-25};
   --surface-hover: #{$palette-gray-25};
 
+  /* Accent (Windows 11 / Anki native blue) */
+  --accent: #60a5fa;
+  --accent-solid: #2563eb;
+  --accent-soft: rgba(96, 165, 250, 0.16);
+  --accent-border: rgba(96, 165, 250, 0.42);
+
   /* Text */
-  --text-primary: #d7dee9;
-  --text-muted: #797979;
+  --text-primary: #e4e7ec;
+  --text-muted: #8a9099;
   /* Labels and secondary text that must still read well on the surfaces */
-  --text-soft: #a5adb9;
-  --link: #8ab4f8;
+  --text-soft: #adb4bf;
+  --link: #7cb3ff;
 
   /* The note's text panel: theme chips, its dividers, and your result in words */
-  --chip-bg: rgba(255, 255, 255, 0.07);
+  --chip-bg: rgba(255, 255, 255, 0.065);
   --chip-line: rgba(255, 255, 255, 0.12);
   --line-soft: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
   --fail-text: #ff9b9b;
   --pass-text: #7fe09b;
 
-  /* Interaction  Game State */
+  /* Interaction & Game State */
   --interactive-button-active: #{$palette-green-500};
-  --interactive-button-hover: #{$palette-green-500};
+  --interactive-button-hover: rgba(255, 255, 255, 0.08);
   --status-fail: #{$palette-fail};
   --status-pass: #{$palette-pass};
   --status-assisted: #d6a350;
@@ -91,7 +101,7 @@ $border-radius-global: 4px;
 
   /* The card's one font; the numbers line up in the clock and the move list */
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
-  --focus-ring: #8ab4f8;
+  --focus-ring: #60a5fa;
 
   /* Board Specifics */
   --board-border: #{$board-border};
@@ -102,26 +112,33 @@ $border-radius-global: 4px;
 :global(body.light-theme) {
   --surface-primary: #{$palette-light-900};
   --surface-secondary: #{$palette-light-800};
-  --surface-interactive-hover: #{$palette-light-muted};
+  --surface-interactive-hover: #{$palette-light-84};
   --surface-hover: #{$palette-light-25};
+
+  --accent: #0067c0;
+  --accent-solid: #0067c0;
+  --accent-soft: rgba(0, 103, 192, 0.11);
+  --accent-border: rgba(0, 103, 192, 0.34);
 
   --text-primary: #{$palette-light-text};
   --text-muted: #{$palette-light-muted};
-  --text-soft: #555555;
-  --link: #1a73e8;
+  --text-soft: #525860;
+  --link: #0067c0;
 
-  --chip-bg: rgba(0, 0, 0, 0.05);
+  --chip-bg: rgba(0, 0, 0, 0.045);
   --chip-line: rgba(0, 0, 0, 0.12);
-  --line-soft: rgba(0, 0, 0, 0.08);
+  --line-soft: rgba(0, 0, 0, 0.075);
+  --line-strong: rgba(0, 0, 0, 0.16);
   --fail-text: #b3261e;
   --pass-text: #1e7b34;
   --status-assisted: #946012;
-  --focus-ring: #1a73e8;
+  --focus-ring: #0067c0;
+  --interactive-button-hover: rgba(0, 0, 0, 0.06);
 
   /* Soften the shadows and borders for light mode */
-  --shadow-main: 0px 0px 3px 0px rgba(0, 0, 0, 0.2);
-  --shadow-strong: 0px 0px 3px 1px rgba(0, 0, 0, 0.3);
-  --border-thin: 1px solid #ccc;
+  --shadow-main: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-strong: 0 6px 18px rgba(0, 0, 0, 0.14);
+  --border-thin: 1px solid rgba(0, 0, 0, 0.10);
 }
 
 /* Hover only where there is a pointer: on touch screens :hover sticks after a tap */
@@ -160,12 +177,12 @@ $border-radius-global: 4px;
   width: $board-square-calc;
 }
 
-@mixin subtle-shadow($opacity: 0.5, $inset: '') {
-  box-shadow: #{$inset} 0 1px 3px rgba(0, 0, 0, $opacity);
+@mixin subtle-shadow($opacity: 0.25, $inset: '') {
+  box-shadow: #{$inset} 0 1px 2px rgba(0, 0, 0, $opacity);
 }
 
-@mixin border-shadow($color: black, $inset: '') {
-  box-shadow: #{$inset} 0px 0px 3px 1px $color;
+@mixin border-shadow($color: rgba(0, 0, 0, 0.35), $inset: '') {
+  box-shadow: #{$inset} 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
 @mixin y-margin($val) {
@@ -179,30 +196,29 @@ $border-radius-global: 4px;
 }
 
 /*
- * A rounded button with an icon and a word, for the tools under the note's text on the front.
- * The icon keeps the button's 1rem (icons are 1.2em); the word ($label) is smaller.
+ * WinUI CommandBar button with icon + label, for the front toolbar under the note's text.
  */
 @mixin pill-btn($label: '.label') {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: auto;
-  height: 34px;
+  height: 32px;
   margin: 0;
-  padding: 0 12px 0 9px;
+  padding: 0 10px 0 8px;
   box-sizing: border-box;
-  border-radius: 999px;
-  border: 1px solid var(--chip-line);
+  border-radius: var(--border-radius-global);
+  border: 1px solid var(--line-strong);
   background-color: var(--surface-primary);
   color: var(--text-primary);
   box-shadow: none;
   font-family: inherit;
   font-size: 1rem;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 120ms #{$ease-fluent}, border-color 120ms #{$ease-fluent};
 
   #{$label} {
-    font-size: 0.82rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -214,20 +230,27 @@ $border-radius-global: 4px;
   @include can-hover {
     &:hover:not(:disabled, .active-toggle) {
       background-color: var(--chip-bg);
+      border-color: var(--line-strong);
       box-shadow: none;
     }
   }
 
+  &:active:not(:disabled) {
+    background-color: var(--surface-hover);
+  }
+
   &:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 }
 
+/*
+ * WinUI CommandBar icon button: flat resting surface, crisp 120ms hover, subtle active press.
+ */
 @mixin icon-btn($size: $button-size-calc) {
-  /* remove default button styling */
-  background: none;
-  border: none;
+  background: transparent;
+  border: 1px solid transparent;
   padding: 0;
   margin: 0;
   cursor: pointer;
@@ -236,17 +259,15 @@ $border-radius-global: 4px;
   z-index: 20;
   flex-direction: row;
   border-radius: var(--border-radius-global);
-  border: var(--border-thin);
-  background-color: var(--surface-primary);
   color: var(--text-primary);
-  @include subtle-shadow;
+  box-shadow: none;
 
   width: $size;
   height: $size;
   @include x-margin($button-margin-calc);
   box-sizing: border-box;
-  transition: background 0.2s;
-  font-size: 1.65rem;
+  transition: background-color 120ms #{$ease-fluent}, border-color 120ms #{$ease-fluent}, color 120ms #{$ease-fluent};
+  font-size: 1.4rem;
 
   &:focus-visible {
     @include focus-ring;
@@ -255,16 +276,15 @@ $border-radius-global: 4px;
   @include can-hover {
     &:hover:not(:disabled, .active-toggle) {
       background-color: var(--interactive-button-hover);
-      @include subtle-shadow(0.7);
+      border-color: var(--line-soft);
     }
   }
 
   &:active:not(:disabled) {
-    background-color: var(--interactive-button-active);
-    @include subtle-shadow(0.7, inset);
+    background-color: var(--surface-hover);
   }
   &:disabled {
-    opacity: 0.5;
+    opacity: 0.35;
     cursor: not-allowed;
   }
 }

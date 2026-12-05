@@ -20,93 +20,125 @@
 
   const currentPgnPathKey = $derived(gameStore.currentPathKey);
 
-  // Auto-scroll to current move logic
+  function parsePathKey(key: string): PgnPath {
+    return key.split(',').map((step) => (step === 'v' ? 'v' : Number(step))) as PgnPath;
+  }
+
+  function selectPathKey(key: string) {
+    if (!key || key === currentPgnPathKey) return;
+    gameStore.pgnPath = parsePathKey(key);
+  }
+
+  // Auto-scroll runs ONLY on the root PgnViewer (never in recursive variations — avoids 53x queries/frame)
+  let lastScrollTime = 0;
   $effect(() => {
-    // We depend on currentPgnPathKey to trigger the scroll
+    if (isVariation) return;
     const activeKey = currentPgnPathKey;
-    requestAnimationFrame(() => {
-      const activeEl = document.querySelector(`[data-path-key="${activeKey}"]`);
+    const now = performance.now();
+    const rapid = now - lastScrollTime < 220;
+    lastScrollTime = now;
+    const frameId = requestAnimationFrame(() => {
+      const container = document.getElementById('pgnViewer');
+      const activeEl = container?.querySelector(`[data-path-key="${activeKey}"]`);
       if (activeEl) {
         activeEl.scrollIntoView({
-          behavior: 'smooth',
+          behavior: rapid ? 'auto' : 'smooth',
           block: 'nearest',
           inline: 'start',
         });
       }
     });
+    return () => cancelAnimationFrame(frameId);
   });
 
-  /*
-   * HELPER FUNCTIONS
-   */
-
-  function tooltipAction(node: HTMLElement, text: string | undefined) {
-    if (!text) return;
+  // Delegated click, keyboard, and NAG tooltip handlers attached once to #pgnViewer
+  $effect(() => {
+    if (isVariation) return;
+    const container = document.getElementById('pgnViewer');
+    if (!container) return;
 
     let tooltip: HTMLDivElement | null = null;
-
-    function createTooltip() {
-      if (!text) return;
-      tooltip = document.createElement('div');
-      tooltip.className = 'nagTooltip global';
-      tooltip.textContent = text;
-      document.body.appendChild(tooltip); // Escape parent overflow
-
-      const nodeRect = node.getBoundingClientRect();
-      const tooltipRect = tooltip.getBoundingClientRect();
-
-      // Default: Centered above the move
-      let top = nodeRect.top - tooltipRect.height - 8;
-      let left = nodeRect.left + (nodeRect.width / 2) - (tooltipRect.width / 2);
-
-      // Boundary Logic
-      if (top < 0) top = nodeRect.bottom + 8; // Flip below if off top screen
-      if (left < 8) left = 8; // Keep off left edge
-      if (left + tooltipRect.width > window.innerWidth - 8) {
-        left = window.innerWidth - tooltipRect.width - 8; // Keep off right edge
-      }
-
-      tooltip.style.top = `${top}px`;
-      tooltip.style.left = `${left}px`;
-
-      // Request animation frame ensures transition fires
-      requestAnimationFrame(() => tooltip?.classList.add('visible'));
-    }
+    let hoveredTarget: HTMLElement | null = null;
 
     function removeTooltip() {
       if (tooltip) {
         tooltip.remove();
         tooltip = null;
       }
+      hoveredTarget = null;
     }
 
-    node.addEventListener('mouseenter', createTooltip);
-    node.addEventListener('mouseleave', removeTooltip);
+    function showTooltip(node: HTMLElement, text: string) {
+      removeTooltip();
+      hoveredTarget = node;
+      tooltip = document.createElement('div');
+      tooltip.className = 'nagTooltip global';
+      tooltip.textContent = text;
+      document.body.appendChild(tooltip);
 
-    return {
-      destroy() {
-        node.removeEventListener('mouseenter', createTooltip);
-        node.removeEventListener('mouseleave', removeTooltip);
-        removeTooltip();
+      const nodeRect = node.getBoundingClientRect();
+      const tooltipRect = tooltip.getBoundingClientRect();
+      let top = nodeRect.top - tooltipRect.height - 8;
+      let left = nodeRect.left + nodeRect.width / 2 - tooltipRect.width / 2;
+      if (top < 0) top = nodeRect.bottom + 8;
+      if (left < 8) left = 8;
+      if (left + tooltipRect.width > window.innerWidth - 8) {
+        left = window.innerWidth - tooltipRect.width - 8;
       }
-    };
-  }
-
-  function onMoveClick(path: PgnPath) {
-    if (path.join(',') === currentPgnPathKey) return;
-    gameStore.pgnPath = path;
-  }
-
-  function onKeyDown(event: KeyboardEvent, path: PgnPath): void {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault(); // Prevent scrolling for Space
-      onMoveClick(path);
+      tooltip.style.top = `${top}px`;
+      tooltip.style.left = `${left}px`;
+      requestAnimationFrame(() => tooltip?.classList.add('visible'));
     }
-  }
+
+    const onClick = (event: MouseEvent) => {
+      const moveEl = (event.target as Element | null)?.closest<HTMLElement>('.move[data-path-key]');
+      if (!moveEl || !container.contains(moveEl)) return;
+      selectPathKey(moveEl.dataset.pathKey ?? '');
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const moveEl = (event.target as Element | null)?.closest<HTMLElement>('.move[data-path-key]');
+      if (!moveEl || !container.contains(moveEl)) return;
+      event.preventDefault();
+      selectPathKey(moveEl.dataset.pathKey ?? '');
+    };
+
+    const onMouseOver = (event: MouseEvent) => {
+      const moveEl = (event.target as Element | null)?.closest<HTMLElement>('.move[data-nag-title]');
+      if (!moveEl || !container.contains(moveEl)) {
+        if (hoveredTarget) removeTooltip();
+        return;
+      }
+      if (moveEl === hoveredTarget) return;
+      const title = moveEl.dataset.nagTitle;
+      if (title) showTooltip(moveEl, title);
+    };
+
+    const onMouseOut = (event: MouseEvent) => {
+      if (!hoveredTarget) return;
+      const next = event.relatedTarget as Node | null;
+      if (next && hoveredTarget.contains(next)) return;
+      removeTooltip();
+    };
+
+    container.addEventListener('click', onClick);
+    container.addEventListener('keydown', onKeyDown);
+    container.addEventListener('mouseover', onMouseOver);
+    container.addEventListener('mouseout', onMouseOut);
+
+    return () => {
+      container.removeEventListener('click', onClick);
+      container.removeEventListener('keydown', onKeyDown);
+      container.removeEventListener('mouseover', onMouseOver);
+      container.removeEventListener('mouseout', onMouseOut);
+      removeTooltip();
+    };
+  });
 
   function getNagDetails(move: CustomPgnMove) {
     const key = move.nag?.find(isNagKey);
-    if (!key) return {};
+    if (!key) return null;
 
     let nagClass = '';
     if (blunderNags.includes(key)) nagClass = 'nag-fail';
@@ -132,7 +164,7 @@
 {/snippet}
 
 {#if gameComment && !isVariation}
-  <span class="comment"> {gameComment} </span>
+  <span class="comment">{gameComment}</span>
 {/if}
 
 {#if withBrackets}<span class="altLineBracket">(</span>{/if}
@@ -158,16 +190,14 @@
       class="move tappable"
       class:current={pathKey === currentPgnPathKey}
       data-path-key={pathKey}
-      use:tooltipAction={nag?.title}
-      onclick={() => onMoveClick(move.pgnPath)}
-      onkeydown={(e) => onKeyDown(e, move.pgnPath)}
+      data-nag-title={nag?.title}
       role="button"
       tabindex="0"
     >
       {move.notation.notation}
       {#if nag?.symbol}
         <span class="moveNag {nag.nagClass ?? ''}">
-          {nag?.symbol}
+          {nag.symbol}
         </span>
       {/if}
     </span>
@@ -240,52 +270,66 @@
 <style lang="scss">
   .move-number {
     font-variant-numeric: tabular-nums;
-    padding: 0.2em;
-    background-color: var(--surface-primary);
-    border-right: var(--border-thin);
-    @include flex-center;
+    font-size: 0.85em;
+    color: var(--text-muted);
+    padding: 0.35em 0.55em;
+    min-width: 2.1em;
+    background-color: var(--surface-secondary);
+    border-right: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
+    justify-content: flex-end;
+    display: flex;
+    align-items: center;
   }
 
   .move,
   .nullMove {
-    padding: 0.25em;
+    padding: 0.35em 0.55em;
     background-color: var(--surface-primary);
-    @include flex-center;
+    border-bottom: 1px solid var(--line-soft);
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
   }
 
   .move {
     @include unselectable;
-    scroll-margin-top: calc($button-size-calc + 9px);
+    scroll-margin-top: calc($button-size-calc + 16px);
     cursor: pointer;
     position: relative;
     box-sizing: border-box;
+    font-weight: 500;
+    transition: background-color 110ms #{$ease-fluent}, color 110ms #{$ease-fluent};
 
-    &.current {
-      background: var(--surface-hover);
+    &:focus-visible {
+      @include focus-ring;
+      outline-offset: -2px;
+      z-index: 2;
     }
 
     @include can-hover {
-      &:hover {
-        background: var(--surface-hover);
-        /*       border: 1px solid var(--surface-primary); */
-        box-shadow: inset 0px 0px 3px rgba(0, 0, 0, 0.7);
+      &:hover:not(.current) {
+        background: var(--chip-bg);
       }
     }
 
     &.current {
-      box-shadow: inset 0px 0px 2px rgba(0, 0, 0, 1);
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      font-weight: 700;
+      box-shadow: inset 2px 0 0 var(--accent);
       cursor: default;
     }
+
     .moveNag {
-      padding-left: 0.3em;
-      font-weight: 550;
-      color: var(--text-muted);
-      /* Color nag for good and blunder */
+      padding-left: 0.28em;
+      font-weight: 700;
+      color: var(--text-soft);
       &.nag-fail {
-        color: var(--status-fail);
+        color: var(--fail-text);
       }
       &.nag-pass {
-        color: var(--status-pass);
+        color: var(--pass-text);
       }
       &.nag-perfect {
         color: var(--status-perfect);
@@ -299,88 +343,85 @@
   }
 
   .comment {
-    font-size: 0.8em;
+    grid-column: 1 / -1;
+    font-style: normal;
+    font-size: 0.88em;
+    line-height: 1.48;
     color: var(--text-primary);
-    padding: 0.5em;
-    background: var(--surface-hover);
-    position: relative; /* Essential for positioning the border line */
-    &.has-variation:not(.altLine) {
-      border-bottom: 0;
-    }
-    &.has-variation:not(.altLine)::after {
-      content: '';
-      display: block; /* Makes the pseudo-element behave like a block element */
-      position: absolute; /* Positions the separator relative to its parent */
-      bottom: 0; /* Aligns the separator to the bottom of the container */
-      left: 0;
-      right: 0;
-      height: 1px;
-      background-color: transparent;
+    padding: 0.55em 0.8em;
+    background: var(--surface-secondary);
+    border-left: 3px solid var(--line-strong);
+    border-bottom: 1px solid var(--line-soft);
+    text-align: start;
+    white-space: pre-line;
+    position: relative;
 
-      box-shadow: 0px 1px 1px rgba(0, 0, 0, 1);
+    &.has-variation:not(.altLine) {
+      border-bottom: 1px solid var(--line-soft);
     }
   }
 
   .altLine {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-    font-size: 0.8em;
-    padding: 0.3em;
+    grid-column: 1 / -1;
+    background: color-mix(in srgb, var(--surface-secondary) 70%, var(--surface-primary));
+    color: var(--text-soft);
+    font-size: 0.84em;
+    font-style: normal;
+    padding: 0.35em 0.55em;
+    border-left: 2px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
 
     :global(span) {
-      background-color: inherit;
+      background-color: transparent;
+      border-bottom: none;
       margin: 0;
-      padding: 0.3em;
+      padding: 0.16em 0.28em;
     }
     :global(.altLineBracket) {
-      color: var(--surface-primary);
-      font-weight: 700;
+      color: var(--text-muted);
+      font-weight: 600;
     }
     :global(.move) {
-      border: 1px solid var(--surface-hover);
+      border-radius: 4px;
+      font-weight: 500;
+      color: var(--text-primary);
     }
     :global(.move.current) {
-      background: var(--surface-primary);
-      border: 1px solid var(--surface-secondary);
+      background: var(--accent-soft);
+      box-shadow: none;
+      font-weight: 700;
     }
     @include can-hover {
-      :global(.move:hover) {
-        background: var(--surface-primary);
-        border: 1px solid var(--surface-secondary);
+      :global(.move:hover:not(.current)) {
+        background: var(--chip-bg);
       }
     }
 
     :global(.move-number) {
-      font-weight: 700;
-      justify-content: flex-start;
-      border-right: 0px;
+      font-weight: 600;
+      min-width: auto;
+      background-color: transparent;
+      border-right: 0;
+      color: var(--text-muted);
+      padding-right: 0.15em;
     }
 
     :global(.comment) {
-      margin-left: 0;
+      margin: 0.15em 0;
+      padding: 0.15em 0.35em;
       border: 0;
-      font-size: 0.9em;
-      display: inline-flex;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 0.94em;
+      display: inline;
     }
-    :global(.nagTooltip) {
-      background: var(--surface-secondary);
-    }
-  }
-
-  .altLine,
-  .comment {
-    grid-column: 1 / -1;
-    font-style: italic;
-    border: var(--border-thin);
-    border-left: 0;
-    border-right: 0;
   }
 
   .top-level-container {
     display: flex;
     flex-direction: column;
-    gap: 0.4em; /* Gap between distinct variation lines */
-    padding-left: 0.5em;
+    gap: 0.3em;
+    padding-left: 0.7em;
   }
 
   .lastContainer {
@@ -390,35 +431,35 @@
   .variation-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
+    row-gap: 2px;
 
-    /* Add a separator line if it's not the first one */
     &.separator {
-      border-top: 1px dashed var(--text-muted); /* Subtle separator */
-      padding-top: 0.4em;
-      margin-top: 0.2em;
+      border-top: 1px solid var(--line-soft);
+      padding-top: 0.3em;
+      margin-top: 0.15em;
     }
   }
+
   :global(.nagTooltip.global) {
     text-align: center;
-    position: fixed; /* Bound to viewport, not parent */
+    position: fixed;
     z-index: 9999;
     background: var(--surface-secondary);
+    color: var(--text-primary);
     box-shadow: var(--shadow-strong);
-    padding: 0.3em;
+    padding: 4px 8px;
     border-radius: var(--border-radius-global);
-    border: var(--border-thin);
-    font-size: 0.8em;
-    font-style: italic;
-    max-width: 200px;
-    pointer-events: none; /* Prevents tooltip from blocking hover events */
-
-    /* Animation */
+    border: 1px solid var(--line-strong);
+    font-size: 0.78rem;
+    font-style: normal;
+    max-width: 220px;
+    pointer-events: none;
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition: opacity 120ms #{$ease-fluent};
   }
 
   :global(.nagTooltip.global.visible) {
-      opacity: 1 !important;
-    }
+    opacity: 1 !important;
+  }
 </style>

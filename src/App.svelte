@@ -204,15 +204,16 @@
     z-index: 25;
     #buttons-container {
       @include flex-center;
+      gap: 2px;
       border-bottom: var(--border-thin);
       background: var(--surface-secondary);
-      padding: 4px;
+      padding: 4px 6px;
 
       // The front's few tools go to the end, as menus do in toolbars, under the note's text
       &.menu-only {
         justify-content: flex-end;
         gap: 6px;
-        padding: 4px 10px 8px;
+        padding: 4px 12px 10px;
       }
     }
     #status-container {
@@ -236,6 +237,11 @@
     right: 0;
     bottom: 0;
     margin: 8px;
+    padding: 3px;
+    border-radius: var(--radius-container);
+    background: var(--surface-secondary);
+    border: var(--border-thin);
+    box-shadow: var(--shadow-main);
     max-width: calc(100% - 16px);
     z-index: 50; /* Under the popups */
 
@@ -246,7 +252,7 @@
   }
 
   #pgnViewer {
-    font-size: 1.2em;
+    font-size: 0.94rem;
     background: var(--surface-primary);
     display: grid;
     grid-template-columns: auto 1fr 1fr; /* 3-column layout */

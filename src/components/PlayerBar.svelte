@@ -57,7 +57,7 @@
   {#if player.title}
     <span class="title">{player.title}</span>
   {/if}
-  <span class="name" title={player.name}>{player.name}</span>
+  <span class="name" class:placeholder={player.name === 'NN'} title={player.name}>{player.name}</span>
   {#if player.elo}
     <span class="elo">{player.elo}</span>
   {/if}
@@ -100,10 +100,10 @@
     box-shadow: inset 0 0 0 1px var(--line-soft);
 
     &.top {
-      border-radius: var(--border-radius-global) var(--border-radius-global) 0 0;
+      border-radius: var(--radius-container) var(--radius-container) 0 0;
     }
     &.bottom {
-      border-radius: 0 0 var(--border-radius-global) var(--border-radius-global);
+      border-radius: 0 0 var(--radius-container) var(--radius-container);
     }
   }
 
@@ -140,11 +140,18 @@
     text-overflow: ellipsis;
     font-weight: 600;
     color: var(--text-primary);
-    opacity: 0.85;
+    opacity: 0.92;
+
+    &.placeholder {
+      font-weight: 500;
+      color: var(--text-muted);
+      opacity: 0.65;
+    }
   }
 
   .elo {
     flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
   }
 
   .material {
@@ -169,6 +176,9 @@
 
     .score {
       margin-left: 0.15em;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-soft);
     }
   }
 </style>

@@ -13,6 +13,9 @@
 
   // The panel's grid, and the word for Details in the importer's language
   const panel = $derived.by(() => {
+    if (!text.includes('ac-grid')) {
+      return { hasGrid: false, details: 'Details' };
+    }
     const doc = new DOMParser().parseFromString(text, 'text/html');
     const info = doc.querySelector('.ac-info');
     return {

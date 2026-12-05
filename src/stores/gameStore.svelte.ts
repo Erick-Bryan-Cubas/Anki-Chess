@@ -124,9 +124,6 @@ export class GameStore {
 
     this.setBoardMode(this.boardMode);
     this.loadNewGame(PGN);
-    $effect(() => {
-      $inspect(this.viewOnly);
-    });
 
     $effect(() => {
       const newPGN = this.#getPgn();
@@ -189,12 +186,19 @@ export class GameStore {
       untrack(() => engine.analyze(fen));
     });
 
-    // Set cg config
+    // Set cg config (board geometry, movable dests, highlights — decoupled from autoShapes)
     $effect(() => {
       if (!this.cg) return;
 
       const config = this.boardConfig;
       this.cg.set(config);
+    });
+
+    // Update arrows/circles independently so 300ms Stockfish ticks & hints never trigger toDests()
+    $effect(() => {
+      if (!this.cg) return;
+
+      this.cg.setAutoShapes(this.systemShapes);
     });
 
     let prevViewOnly = this.viewOnly;
@@ -477,6 +481,7 @@ export class GameStore {
   }
 
   get dests() {
+    if (this.viewOnly) return new Map();
     return toDests(this.fen);
   }
 
@@ -597,38 +602,63 @@ export class GameStore {
     this.rootGame = undefined;
     this.#moveMap.clear();
 
-    const parsedData = parsePGN(PGN);
-    const parsedPgn = parsedData.parsedPgn;
+    // Reuse the parsed + augmented PGN across a Front -> Back flip of the exact same card.
+    const cacheKey = `${mirrorState}\0${PGN}`;
+    const pgnCache = (window as {
+      __ankiChessPgnCache?: {
+        key: string;
+        parsedPgn: CustomPgnGame;
+        parseError: string | null;
+        startFen: string;
+      };
+    }).__ankiChessPgnCache;
 
-    // Capture the error (if any)
-    this.parseError = parsedData.error || null;
-
-    mirrorPGN(parsedPgn, mirrorState);
-
-    this.startFen = parsedPgn.tags?.FEN ?? DEFAULT_POSITION;
-
-    // Wrap the tree augmentation in a try/catch to catch Invalid PGN errors. The tree is
-    // augmented before it becomes state: through the state's proxies, each field of each
-    // move was a signal created and written one by one.
-    let augmented = true;
-    try {
-      augmentPgnTree(parsedPgn.moves, [], this.newChess(this.startFen), new Map());
-    } catch (e) {
-      augmented = false;
-      console.warn(e);
-      this.parseError =
-        e instanceof Error ? e.message : 'An unknown error occurred applying moves.';
-    }
-
-    this.rootGame = parsedPgn;
-    if (augmented) {
-      // The map holds the moves as the state has them (its proxies), so that a move
-      // added through it (addMoveToPgn) shows in the viewer
+    if (pgnCache && pgnCache.key === cacheKey) {
+      this.parseError = pgnCache.parseError;
+      this.startFen = pgnCache.startFen;
+      this.rootGame = pgnCache.parsedPgn;
       indexPgnTree(this.rootGame.moves, this.#moveMap);
     } else {
-      // Clear the corrupted moves so the app doesn't lock up or crash
-      this.rootGame.moves = [];
-      this.#moveMap.clear();
+      const parsedData = parsePGN(PGN);
+      const parsedPgn = parsedData.parsedPgn;
+
+      // Capture the error (if any)
+      this.parseError = parsedData.error || null;
+
+      mirrorPGN(parsedPgn, mirrorState);
+
+      this.startFen = parsedPgn.tags?.FEN ?? DEFAULT_POSITION;
+
+      // Wrap the tree augmentation in a try/catch to catch Invalid PGN errors. The tree is
+      // augmented before it becomes state: through the state's proxies, each field of each
+      // move was a signal created and written one by one.
+      let augmented = true;
+      try {
+        augmentPgnTree(parsedPgn.moves, [], this.newChess(this.startFen), new Map());
+      } catch (e) {
+        augmented = false;
+        console.warn(e);
+        this.parseError =
+          e instanceof Error ? e.message : 'An unknown error occurred applying moves.';
+      }
+
+      this.rootGame = parsedPgn;
+      if (augmented) {
+        // The map holds the moves as the state has them (its proxies), so that a move
+        // added through it (addMoveToPgn) shows in the viewer
+        indexPgnTree(this.rootGame.moves, this.#moveMap);
+        (window as { __ankiChessPgnCache?: unknown }).__ankiChessPgnCache = {
+          key: cacheKey,
+          parsedPgn,
+          parseError: this.parseError,
+          startFen: this.startFen,
+        };
+      } else {
+        // Clear the corrupted moves so the app doesn't lock up or crash
+        this.rootGame.moves = [];
+        this.#moveMap.clear();
+        (window as { __ankiChessPgnCache?: unknown }).__ankiChessPgnCache = undefined;
+      }
     }
 
     // The front's path can end on a move the PGN doesn't have (an alternative checkmate): go
@@ -739,6 +769,18 @@ export class GameStore {
     this.pgnPath = [];
   }
 
+  end() {
+    let path = this.pgnPath;
+    while (true) {
+      const next = navigateNextMove(path);
+      if (!this.#moveMap.has(next.join(','))) break;
+      path = next;
+    }
+    if (path !== this.pgnPath) {
+      this.pgnPath = [...path];
+    }
+  }
+
   getMoveByPath(path: PgnPath): CustomPgnMove | null {
     const pathKey = path.join(',');
     return this.#moveMap.get(pathKey) || null;
@@ -749,30 +791,36 @@ export class GameStore {
   loadCgInstance = (node: HTMLDivElement) => {
     if (!node) return;
 
-    // Initialize Chessground
+    // Initialize Chessground cleanly; the reactive $effects apply boardConfig and autoShapes once
     this.cg = Chessground(node, { fen: this.fen });
-    this.cg.set(this.boardConfig);
     perfMarkOnce('board-ready');
 
-    // Observing body to catch shifts from ANY sibling or parent
-    const root = document.body;
-
+    // Observe the board container itself rather than document.body so comment/Stockfish
+    // height changes do not trigger spurious full board redraws
     let redrawTimeout: ReturnType<typeof setTimeout>;
+    let lastW = node.clientWidth;
+    let lastH = node.clientHeight;
 
-    const observer = new ResizeObserver(() => {
-      // Clear previous attempt if a new shift is detected
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && Math.abs(rect.width - lastW) < 0.5 && Math.abs(rect.height - lastH) < 0.5) {
+        return;
+      }
+      if (rect) {
+        lastW = rect.width;
+        lastH = rect.height;
+      }
       clearTimeout(redrawTimeout);
 
-      // Use rAF to wait for the paint, then a small debounce to let it "settle"
       requestAnimationFrame(() => {
         redrawTimeout = setTimeout(() => {
           this.cg?.redrawAll();
-          if (import.meta.env.DEV) console.log("Board coordinates recalibrated");
-        }, 100);
+          if (import.meta.env.DEV) console.log('Board coordinates recalibrated');
+        }, 80);
       });
     });
 
-    observer.observe(root);
+    observer.observe(node);
 
     const shouldPlayAiMove = this.boardMode === 'Puzzle' && this.config.flipBoard;
     if (shouldPlayAiMove) {
@@ -783,6 +831,7 @@ export class GameStore {
 
     return {
       destroy: () => {
+        clearTimeout(redrawTimeout);
         observer.disconnect(); // Cleanup to prevent memory leaks
         this.cg?.destroy();
       },
@@ -808,6 +857,8 @@ export class GameStore {
 
   addMove(move: Move) {
     if (!this.rootGame) return;
+    // Mutating the move tree invalidates the cached parsed PGN
+    (window as { __ankiChessPgnCache?: unknown }).__ankiChessPgnCache = undefined;
     const chess = this.newChess();
     if (this.currentMove?.history) {
       chess.loadPgn(this.currentMove.history);

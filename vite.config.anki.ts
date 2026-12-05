@@ -28,6 +28,51 @@ const cleanupDistPlugin = () => {
   };
 };
 
+// Anki desktop keeps its reviewer webview across cards and re-runs <script src="./_ankiChessFork*.js">
+// on every side. Guard the IIFE so the 1.47 MB bundle + CSS inject once per session and subsequent
+// card sides immediately call window.mountChess() with zero re-evaluation or duplicate <style> tags.
+const singletonBundlePlugin = () => {
+  const versionLiteral = JSON.stringify(pkg.version);
+  return {
+    name: 'singleton-anki-bundle',
+    enforce: 'post' as const,
+    generateBundle(
+      _options: unknown,
+      bundle: Record<string, { type: string; fileName: string; code?: string }>,
+    ) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk' || typeof chunk.code !== 'string') continue;
+        if (!chunk.fileName.startsWith('_ankiChessFork')) continue;
+        let out = chunk.code;
+        const styleNeedle = 'document.createElement("style")';
+        if (!out.includes(styleNeedle)) {
+          throw new Error(
+            `singleton-anki-bundle: expected ${styleNeedle} in ${chunk.fileName}`,
+          );
+        }
+        out = out.replace(
+          styleNeedle,
+          '(document.getElementById("ankichess-style")||Object.assign(document.createElement("style"),{id:"ankichess-style"}))',
+        );
+        const guard =
+          `if(window.__ankiChessBundle===${versionLiteral}&&document.getElementById("ankichess-style")&&typeof window.mountChess==="function"){if(document.getElementById("chessRs-root"))window.mountChess();return;}window.__ankiChessBundle=${versionLiteral};`;
+        const strictNeedle = '"use strict";';
+        const idx = out.indexOf(strictNeedle);
+        if (idx === -1) {
+          throw new Error(
+            `singleton-anki-bundle: expected ${strictNeedle} in ${chunk.fileName}`,
+          );
+        }
+        out =
+          out.slice(0, idx + strictNeedle.length) +
+          guard +
+          out.slice(idx + strictNeedle.length);
+        chunk.code = out;
+      }
+    },
+  };
+};
+
 export default defineConfig(sharedViteConfig({
   plugins: [
     svelte(),
@@ -44,6 +89,7 @@ export default defineConfig(sharedViteConfig({
         gzipSize: true,
         title: `AnkiChess ${pkg.version}`,
       }),
+    singletonBundlePlugin(),
   ],
   // anki requires relative paths (./) because files are served locally
   base: './',

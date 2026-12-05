@@ -5,9 +5,10 @@
   import { getContext } from 'svelte';
   import type { GameStore } from '$stores/gameStore.svelte';
   import type { EngineStore } from '$stores/engineStore.svelte';
+  import { uiText } from '$utils/configs/language';
 
   // The back's Stockfish button on the front, where it turns on only the eval bar
-  // labelled: a rounded button with the word, in the row under the note's text
+  // labelled: a CommandBar button with the word, in the row under the note's text
   let { labelled = false }: { labelled?: boolean } = $props();
 
   const gameStore = getContext<GameStore>('GAME_STORE');
@@ -21,7 +22,11 @@
       !gameStore.config.randomOrientation,
   );
   const on = $derived(gameStore.config.frontEval);
-  const label = $derived(on ? 'Turn the eval bar off' : 'Turn the eval bar on (Stockfish)');
+  const label = $derived(
+    on
+      ? uiText('Turn the eval bar off', 'Desativar barra de avaliação')
+      : uiText('Turn the eval bar on (Stockfish)', 'Ativar barra de avaliação (Stockfish)'),
+  );
 </script>
 
 {#if visible}
@@ -60,8 +65,9 @@
     @include icon-btn;
 
     &.active-toggle {
-      background-color: var(--interactive-button-active);
-      @include subtle-shadow(0.7, inset);
+      background-color: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
     }
 
     &.pill {
@@ -73,9 +79,9 @@
       }
 
       &.active-toggle {
-        background-color: var(--interactive-button-active);
-        border-color: transparent;
-        color: #fff;
+        background-color: var(--accent-soft);
+        border-color: var(--accent-border);
+        color: var(--accent);
       }
     }
   }

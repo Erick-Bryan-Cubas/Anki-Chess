@@ -95,33 +95,23 @@
 
   /* Initial State (Hidden) */
   opacity: 0;
-  transform: translate(-50%, -100%) scale(0.9); /* Centered X, Slide Up Y */
-  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  transform: translate(-50%, -100%) translateY(3px);
+  transition: opacity 140ms #{$ease-fluent}, transform 140ms #{$ease-fluent};
 
-  /* Visuals */
-  background-color: var(--interactive-button-hover, #4caf50);
-  color: white;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 0.85rem;
+  /* Visuals — WinUI dark/light flyout tooltip */
+  background-color: var(--surface-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--line-strong);
+  padding: 5px 10px;
+  border-radius: var(--border-radius-global);
+  font-size: 0.8rem;
   font-weight: 600;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  box-shadow: var(--shadow-strong);
   white-space: nowrap;
-
-  /* Optional: Little triangle arrow pointing down */
-  &::after {
-    content: "";
-    position: absolute;
-    top: 100%;
-    left: 50%;
-    transform: translateX(-50%);
-    border: 5px solid transparent;
-    border-top-color: var(--interactive-button-hover, #4caf50);
-  }
 
   /* Active State */
   &.visible {
     opacity: 1;
-    transform: translate(-50%, -100%) scale(1); /* Final position */
+    transform: translate(-50%, -100%) translateY(0);
   }
 }

@@ -208,7 +208,6 @@ export function getCgConfig(store: GameStore) {
     drawable: {
       enabled: true,
       brushes: customBrushes,
-      autoShapes: store.systemShapes,
     },
     events: {
       select: (key: Key) => {

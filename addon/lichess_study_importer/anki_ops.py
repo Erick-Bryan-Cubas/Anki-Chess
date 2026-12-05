@@ -66,6 +66,8 @@ def find_chess_note_types() -> list[dict]:
 
 def show_pgn_line_breaks(text: str, card, kind: str) -> str:
     """card_will_show: PGNs pasted in the editor read correctly before being fixed."""
+    if 'id="anki-pgn"' not in text:
+        return text
     note = card.note()
     if "PGN" not in note or not has_glued_breaks(note["PGN"]):
         return text

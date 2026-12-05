@@ -16,6 +16,7 @@ function convertCpToWinPercentage(cp: number): number {
 
 export interface AnalysisLine {
   id: number;
+  depth: number;
   scoreRaw: number;
   scoreNormalized: number;
   isMate: boolean;
@@ -614,6 +615,9 @@ export class EngineStore {
         pvRaw = rawMoves.join(' ');
       }
 
+      const depthIdx = parts.indexOf('depth');
+      const depth = depthIdx > -1 && parts[depthIdx + 1] ? parseInt(parts[depthIdx + 1], 10) || 0 : 0;
+
       const npsIdx = parts.indexOf('nps');
       if (npsIdx > -1 && parts[npsIdx + 1]) {
         this.#currentNps = parseInt(parts[npsIdx + 1], 10);
@@ -622,6 +626,7 @@ export class EngineStore {
       // Update Analysis Line
       const newLine: AnalysisLine = {
         id: multipvIndex,
+        depth,
         scoreRaw,
         scoreNormalized,
         isMate,
@@ -649,10 +654,12 @@ export class EngineStore {
       const lines = Array.from(this.#lineBuffer.values()).sort((a, b) => a.id - b.id);
 
       // --- Perform expensive SAN conversion only on flushed lines ---
+      let tempChess: Chess | null = null;
       for (const line of lines) {
         if (!line.pvRaw || line.pvSan || !this.#currentFen) continue; // Skip if empty or already parsed
         const sanMoves: string[] = [];
-        const tempChess = new Chess(this.#currentFen);
+        if (!tempChess) tempChess = new Chess(this.#currentFen);
+        else tempChess.load(this.#currentFen);
         const rawMoves = line.pvRaw.split(' ');
         let firstMoveData = null;
 

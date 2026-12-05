@@ -2,6 +2,7 @@
   // Import the specific icons as components
   import IconDevBoard from '~icons/material-symbols/developer-board-sharp';
   import IconFirstPage from '~icons/material-symbols/first-page-sharp';
+  import IconLastPage from '~icons/material-symbols/last-page-sharp';
   import IconArrowLeft from '~icons/material-symbols/keyboard-arrow-left';
   import IconArrowRight from '~icons/material-symbols/keyboard-arrow-right';
   import IconCopy from '~icons/material-symbols/content-copy-sharp';
@@ -21,6 +22,7 @@
   import { playSound } from '$features/audio/audio';
   import { writePgn, writePgnFrom } from '$features/pgn/pgnWriter';
   import { clickToCopy, copyToClipboard, showTooltip } from '$utils/toolkit/copyToClipboard';
+  import { uiText } from '$utils/configs/language';
 
   // Retrieve Stores created by the parent
   const gameStore = getContext<GameStore>('GAME_STORE');
@@ -33,7 +35,7 @@
    */
 
   const isViewerMode = $derived(gameStore.boardMode === 'Viewer');
-  const canGoBack = $derived(gameStore.pgnPath.length);
+  const canGoBack = $derived(gameStore.pgnPath.length > 0);
   const canGoForward = $derived(gameStore.hasNext);
 
   /*
@@ -55,6 +57,9 @@
    */
 
   function handleKeydown(e: KeyboardEvent): void {
+    const typing = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable], dialog');
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+
     switch (e.key) {
       case 'ArrowLeft':
         gameStore.prev();
@@ -63,7 +68,20 @@
         gameStore.next();
         break;
       case 'ArrowDown':
+      case 'Home':
         gameStore.reset();
+        break;
+      case 'ArrowUp':
+      case 'End':
+        gameStore.end();
+        break;
+      case 'f':
+      case 'F':
+        flipBoard();
+        break;
+      case 's':
+      case 'S':
+        if (!engineStore.loading) engineStore.toggle(gameStore.fen);
         break;
     }
   }
@@ -101,34 +119,45 @@
   const exportItems: MenuItem[] = [
     {
       type: 'action',
-      label: 'Copy PGN',
+      label: uiText('Copy PGN', 'Copiar PGN'),
       icon: IconFileCopy,
-      tooltip:
+      tooltip: uiText(
         'The whole game, with the moves and lines you added while analysing. It gets its own AnkiChessId, so a card made from it is a card of its own.',
-      action: () => copyPgn(wholePgn(), 'PGN Copied!'),
+        'A partida inteira, incluindo lances e variantes adicionados na análise. Recebe um AnkiChessId próprio para não colidir com o cartão original.',
+      ),
+      action: () => copyPgn(wholePgn(), uiText('PGN Copied!', 'PGN copiado!')),
     },
     {
       type: 'action',
-      label: 'Copy PGN from this position',
+      label: uiText('Copy PGN from this position', 'Copiar PGN desta posição'),
       icon: IconFileCopy,
-      tooltip:
+      tooltip: uiText(
         'A new game starting from the position on the board, with the moves that follow on this line and their variations.',
-      action: () => copyPgn(pgnFromHere(), 'PGN Copied!'),
+        'Uma nova partida a partir da posição atual no tabuleiro, com os lances seguintes desta linha e suas variantes.',
+      ),
+      action: () => copyPgn(pgnFromHere(), uiText('PGN Copied!', 'PGN copiado!')),
     },
     ...(canAddNote
       ? [
           {
             type: 'action',
-            label: 'New card with this PGN',
+            label: uiText('New card with this PGN', 'Novo cartão com este PGN'),
             icon: IconAddCard,
-            tooltip:
+            tooltip: uiText(
               "Opens Anki's Add window with the PGN of Copy PGN (the whole game with your analysis), in this card's deck and note type and with its tags.",
+              'Abre a janela Adicionar do Anki com o PGN completo (incluindo sua análise), no mesmo baralho, tipo de nota e etiquetas deste cartão.',
+            ),
             action: newNote,
           } as MenuItem,
         ]
       : []),
   ];
 
+  const stockfishAria = $derived(
+    engineStore.enabled
+      ? uiText('Turn Stockfish Off', 'Desativar Stockfish')
+      : uiText('Turn Stockfish On', 'Ativar Stockfish'),
+  );
 </script>
 
 <svelte:window onkeydown={isViewerMode ? handleKeydown : null} />
@@ -136,8 +165,8 @@
 <button
   class="iconBtn"
   id="resetBoard"
-  title="First position"
-  aria-label="First position"
+  title={uiText('First position (Home / ↓)', 'Posição inicial (Home / ↓)')}
+  aria-label={uiText('First position', 'Posição inicial')}
   disabled={!canGoBack}
   onclick={() => gameStore.reset()}
 >
@@ -147,8 +176,8 @@
 <button
   class="iconBtn"
   id="navBackward"
-  title="Previous move"
-  aria-label="Previous move"
+  title={uiText('Previous move (←)', 'Lance anterior (←)')}
+  aria-label={uiText('Previous move', 'Lance anterior')}
   disabled={!canGoBack}
   onclick={() => gameStore.prev()}
 >
@@ -158,8 +187,8 @@
 <button
   class="iconBtn"
   id="navForward"
-  title="Next move"
-  aria-label="Next move"
+  title={uiText('Next move (→)', 'Próximo lance (→)')}
+  aria-label={uiText('Next move', 'Próximo lance')}
   disabled={!canGoForward}
   onclick={() => gameStore.next()}
 >
@@ -167,25 +196,44 @@
 </button>
 
 <button
+  class="iconBtn"
+  id="navEnd"
+  title={uiText('Last position (End / ↑)', 'Posição final (End / ↑)')}
+  aria-label={uiText('Last position', 'Posição final')}
+  disabled={!canGoForward}
+  onclick={() => gameStore.end()}
+>
+  <IconLastPage />
+</button>
+
+<span class="toolbar-sep" aria-hidden="true"></span>
+
+<button
   class="iconBtn tooltip-btn"
-  title="Copy FEN to clipboard"
-  aria-label="Copy FEN to clipboard"
-  use:clickToCopy={{ text: gameStore.fen, message: 'FEN Copied!' }}
+  title={uiText('Copy FEN to clipboard', 'Copiar FEN')}
+  aria-label={uiText('Copy FEN to clipboard', 'Copiar FEN')}
+  use:clickToCopy={{ text: gameStore.fen, message: uiText('FEN Copied!', 'FEN copiado!') }}
   onclick={() => playSound('click')}
 >
   <span class="md-small"><IconCopy /></span>
 </button>
 
-<span class="export" title="Export the PGN or make a new card" bind:this={exportAnchor}>
-  <Dropdown icon={IconShare} items={exportItems} position="bottom-left" ariaLabel="Export the PGN or make a new card" />
+<span class="export" title={uiText('Export PGN or create a card', 'Exportar PGN ou criar cartão')} bind:this={exportAnchor}>
+  <Dropdown
+    icon={IconShare}
+    items={exportItems}
+    position="bottom-left"
+    ariaLabel={uiText('Export the PGN or make a new card', 'Exportar PGN ou criar cartão')}
+  />
 </span>
 
 <button
   class="iconBtn"
   class:active-toggle={engineStore.enabled}
   disabled={engineStore.loading}
-  title={engineStore.enabled ? 'Turn Stockfish Off' : 'Turn Stockfish On'}
-  aria-label={engineStore.enabled ? 'Turn Stockfish Off' : 'Turn Stockfish On'}
+  title={`${stockfishAria} (S)`}
+  aria-label={stockfishAria}
+  aria-pressed={engineStore.enabled}
   onclick={() => engineStore.toggle(gameStore.fen)}
 >
   {#if engineStore.loading}
@@ -197,13 +245,27 @@
   {/if}
 </button>
 
-<button class="iconBtn" title="Flip the board" aria-label="Flip the board" onclick={flipBoard}>
+<button
+  class="iconBtn"
+  title={uiText('Flip the board (F)', 'Virar tabuleiro (F)')}
+  aria-label={uiText('Flip the board', 'Virar tabuleiro')}
+  onclick={flipBoard}
+>
   <span class="flipBoardIcon md-small" class:flipped={isFlipped}><IconFlip /></span>
 </button>
 
 <style lang="scss">
   .export {
     display: flex;
+    flex: 0 0 auto;
+  }
+
+  .toolbar-sep {
+    width: 1px;
+    height: 18px;
+    margin: 0 2px;
+    background: var(--line-soft);
+    flex-shrink: 0;
   }
 
   /* Animation for when the analysis toggle button is loading */
@@ -218,28 +280,25 @@
 
   button {
     @include icon-btn;
+    margin: 0;
+    flex: 1 1 0;
+    min-width: 30px;
+    max-width: 38px;
+    height: 34px;
 
     &.iconBtn {
-
-      /* Style for when the analysis toggle button is active */
       &.active-toggle:not(:disabled) {
-        background-color: var(--interactive-button-active);
-        @include subtle-shadow(0.7, inset);
-        @include can-hover {
-          &:hover:not(:active) {
-            @include subtle-shadow(0.7);
-          }
-        }
+        background-color: var(--accent-soft);
+        border-color: var(--accent-border);
+        color: var(--accent);
       }
-
-
 
       span {
         &.icon-spin {
           animation: spin 1s linear infinite;
         }
         &.flipBoardIcon {
-          transition: transform 0.3s ease-in-out;
+          transition: transform 220ms #{$ease-fluent};
           transform: rotate(270deg);
 
           &.flipped {
@@ -247,7 +306,7 @@
           }
         }
         &.md-small {
-          font-size: 1.45rem;
+          font-size: 1.25rem;
           @include flex-center;
         }
       }

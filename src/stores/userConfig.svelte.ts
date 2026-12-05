@@ -9,6 +9,7 @@ export class UserConfig {
 
   isAnkiConnect = $state(false);
   hasAddon = $state(false);
+  #connectionChecked = false;
 
   lastSavedState = $state($state.snapshot(this.opts));
 
@@ -105,7 +106,15 @@ export class UserConfig {
     }
 
     this.hasAddon = window.ANKI_CHESS_FORK_REVIEWER === true;
-    this.isAnkiConnect = !this.hasAddon && (await checkAnkiConnection());
+    if (this.hasAddon) {
+      this.isAnkiConnect = false;
+      this.#connectionChecked = true;
+      return;
+    }
+    if (!this.#connectionChecked) {
+      this.#connectionChecked = true;
+      this.isAnkiConnect = await checkAnkiConnection();
+    }
   }
 
   async save() {

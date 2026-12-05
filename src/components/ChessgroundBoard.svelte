@@ -200,10 +200,6 @@
 
   // --- REACTIVE LOGIC ---
 
-  $effect(() => {
-    $inspect(flashState)
-  });
-
   // Sync the Spring to derived visualDivider
   let shouldHardSpring = false;
   $effect(() => {
@@ -293,7 +289,7 @@
   }
 
   function handleWheel(e: WheelEvent): void {
-    // e.preventDefault();
+    e.preventDefault();
     if (e.deltaY < 0) {
       // Scroll Up
       gameStore.next();
@@ -380,12 +376,12 @@
     position: relative;
     width: var(--board-size);
     height: var(--board-size);
-    border-radius: 7px;
-    border: $board-border-width solid var(--border-color, #c0c0c0);
-    @include border-shadow(var(--bar-divider-color));
+    border-radius: var(--radius-container);
+    border: $board-border-width solid var(--border-color, #8c8c8c);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28), inset 0 0 0 1px var(--line-soft);
     box-sizing: border-box;
-    background-color: var(--border-color, #c0c0c0);
-    transition: border-color 0.22s ease;
+    background-color: var(--border-color, #8c8c8c);
+    transition: border-color 167ms #{$ease-fluent};
     @media (prefers-reduced-motion: reduce) {
       transition: none;
       &.border-flash::after { animation: none; }
@@ -487,8 +483,8 @@
     cursor: pointer;
     position: relative; /* Required for z-index to work reliably */
     z-index: 7;
-    @include border-shadow(black);
-    border-radius: 4px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+    border-radius: 3px;
 
     &.view-only {
       cursor: not-allowed;

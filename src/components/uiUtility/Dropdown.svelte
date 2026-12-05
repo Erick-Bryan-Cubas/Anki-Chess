@@ -204,7 +204,7 @@
     }
   });
 
-  // Add/remove event listeners
+  // Add/remove event listeners (scroll/resize + Escape / Arrow keyboard navigation)
   $effect(() => {
     if (isOpen) {
       const onEvent = (e: Event) => {
@@ -215,12 +215,36 @@
         close();
       };
 
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          triggerRef?.focus();
+          return;
+        }
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && menuRef) {
+          const items = Array.from(
+            menuRef.querySelectorAll<HTMLElement>(':scope > .menu-list > .menu-item-wrapper > .menu-item:not(.disabled)'),
+          );
+          if (!items.length) return;
+          e.preventDefault();
+          const idx = items.indexOf(document.activeElement as HTMLElement);
+          const next = e.key === 'ArrowDown'
+            ? items[(idx + 1) % items.length]
+            : items[(idx - 1 + items.length) % items.length];
+          next?.focus();
+        }
+      };
+
       window.addEventListener('scroll', onEvent, true);
       window.addEventListener('resize', onEvent);
+      window.addEventListener('keydown', onKey, true);
 
       return () => {
         window.removeEventListener('scroll', onEvent, true);
         window.removeEventListener('resize', onEvent);
+        window.removeEventListener('keydown', onKey, true);
       };
     }
   });
@@ -405,26 +429,26 @@
     padding: 0;
     @include flex-center;
     z-index: 20;
-    border-radius: var(--border-radius-global, 4px);
-    border: var(--border-thin, 1px solid #ccc);
-    background-color: var(--surface-primary, #fff);
-    color: var(--text-primary, #333);
-    @include subtle-shadow;
+    border-radius: var(--border-radius-global);
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--text-primary);
+    box-shadow: none;
 
-    /* Default fixed size for icon-only buttons */
-    width: $button-size-calc;
+    /* Default fixed size for icon-only buttons (>= 36px touch/pointer target) */
+    width: max(36px, $button-size-calc);
     height: $button-size-calc;
     @include x-margin($button-margin-calc);
     cursor: pointer;
     box-sizing: border-box;
-    transition: background 0.2s;
+    transition: background-color 120ms #{$ease-fluent}, border-color 120ms #{$ease-fluent};
 
-    /* Let it expand into a pill/rectangle if there is text */
+    /* Let it expand into a rectangle if there is text */
     &.has-label {
       width: auto;
-      min-width: $button-size-calc;
-      padding: 0 0.8rem;
-      gap: 0.4rem; /* Spacing if it has both icon AND label */
+      min-width: 36px;
+      padding: 0 0.75rem;
+      gap: 0.4rem;
     }
 
     &:focus-visible {
@@ -432,35 +456,30 @@
     }
     @include can-hover {
       &:hover:not(:disabled, :active, .isActive) {
-        background-color: var(--interactive-button-hover, #f0f0f0);
-        color: var(--surface-primary);
-        @include subtle-shadow(0.7);
+        background-color: var(--interactive-button-hover);
+        border-color: var(--line-soft);
+        color: var(--text-primary);
       }
     }
     &.isActive,
     &:active {
-      background-color: var(--interactive-button-active, #e0e0e0);
-      color: var(--surface-primary);
-      @include subtle-shadow(0.7, inset);
-      @include can-hover {
-        &:hover:not(:active) {
-          @include subtle-shadow(0.7);
-        }
-      }
+      background-color: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
     }
     &:disabled {
-      opacity: 0.5;
+      opacity: 0.4;
       cursor: not-allowed;
     }
     .trigger-icon {
-      font-size: 1.5rem;
+      font-size: 1.35rem;
       @include flex-center;
     }
 
     /* Keep the text crisp and on one line */
     .trigger-label {
-      font-size: 0.95rem;
-      font-weight: 500;
+      font-size: 0.85rem;
+      font-weight: 600;
       white-space: nowrap;
     }
 
@@ -481,7 +500,9 @@
 
       &.isActive,
       &:active {
-        border-color: transparent;
+        background-color: var(--accent-soft);
+        border-color: var(--accent-border);
+        color: var(--accent);
       }
     }
 
@@ -521,10 +542,10 @@
       0 10px 15px -3px rgba(0, 0, 0, $opacity);
   }
 
-  /* --- Menu --- */
+  /* --- Menu (WinUI 3 MenuFlyout) --- */
   .menu,
   .submenu {
-    @include menu-shadow(0.5);
+    box-shadow: var(--shadow-strong);
   }
 
   .menu {
@@ -532,13 +553,13 @@
     box-sizing: border-box;
     position: fixed;
     z-index: 9999;
-    min-width: 200px;
-    background-color: var(--surface-primary, #fff);
-    color: var(--text-primary, #333);
-    border: 1px solid #ccc;
-    border-radius: 6px;
-    padding: 0.3rem 0;
-    animation: fade-in 0.1s ease-out;
+    min-width: 210px;
+    background-color: var(--surface-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-container);
+    padding: 4px;
+    animation: fade-in 120ms #{$ease-fluent};
   }
 
   /* --- Submenu --- */
@@ -548,16 +569,16 @@
     opacity: 0;
     position: absolute;
     left: 100%;
-    top: -0.3rem;
-    min-width: 200px;
+    top: -4px;
+    min-width: 210px;
     z-index: 10001;
-    background: var(--surface-primary, #fff);
-    border: 1px solid #ccc;
-    border-radius: 6px;
-    padding: 0.3rem 0;
+    background: var(--surface-secondary);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-container);
+    padding: 4px;
     transition-property: opacity, visibility;
-    transition-duration: 0.2s, 0s;
-    transition-delay: 0.2s, 0.4s;
+    transition-duration: 140ms, 0s;
+    transition-delay: 140ms, 280ms;
   }
 
   .menu-item-wrapper:hover > .submenu,
@@ -592,14 +613,16 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.4rem 0.6rem;
-    font-size: 0.85rem;
+    gap: 0.45rem;
+    padding: 6px 10px;
+    border-radius: var(--border-radius-global);
+    font-size: 0.84rem;
     cursor: pointer;
+    transition: background-color 110ms #{$ease-fluent};
     @include can-hover {
       &:hover:not(.disabled) {
-        color: var(--surface-primary, #fff);
-        background-color: var(--surface-interactive-hover, #f5f5f5);
+        color: var(--text-primary);
+        background-color: var(--chip-bg);
       }
     }
     &:focus-visible {
@@ -607,29 +630,30 @@
       outline-offset: -2px;
     }
     .info-hint {
-      opacity: 1;
+      opacity: 0.7;
       cursor: help;
       pointer-events: auto;
     }
     &.disabled {
       cursor: not-allowed;
       .text {
-        opacity: 0.5;
+        opacity: 0.45;
       }
       .icon,
       .text {
         cursor: not-allowed;
-        opacity: 0.5;
+        opacity: 0.45;
       }
     }
     &.danger {
-      color: #d32f2f;
+      color: var(--fail-text);
     }
     &.highlight {
-      color: #2e7d32;
+      color: var(--pass-text);
     }
     .icon {
-      font-size: 1.1rem;
+      font-size: 1.05rem;
+      color: var(--text-soft);
     }
   }
 
@@ -681,12 +705,14 @@
 
   .tooltip-text {
     font-size: 0.75rem;
-    color: var(--surface-secondary, #666);
-    background: var(--text-primary, #333);
-    padding: 4px;
+    line-height: 1.4;
+    color: var(--text-soft);
+    background: var(--surface-primary);
+    padding: 6px 8px;
     border-radius: 4px;
     margin-top: 4px;
-    border-left: 2px solid #2196f3;
+    border: 1px solid var(--line-soft);
+    border-left: 2px solid var(--accent);
     width: 0;
     min-width: 100%;
     box-sizing: border-box;
@@ -697,13 +723,13 @@
 
   .info-hint {
     font-size: 0.9rem;
-    opacity: 0.5;
+    opacity: 0.55;
   }
 
   .separator {
     height: 1px;
-    background: var(--text-primary, #eee);
-    margin: 0.3rem 0;
+    background: var(--line-soft);
+    margin: 4px 6px;
   }
 
   @keyframes fade-in {

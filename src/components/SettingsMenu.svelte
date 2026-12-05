@@ -5,10 +5,11 @@
   import { getMenuData } from '$configs/menu';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { userConfig } from '$stores/userConfig.svelte';
+  import { uiText } from '$utils/configs/language';
 
   // inToolbar: in the comment box's button row; otherwise it floats beside the board (App
   // places it, with the hint button)
-  // labelled: a rounded button with the word, in the row under the note's text (the front)
+  // labelled: a CommandBar button with the word, in the row under the note's text (the front)
   let { isHelpOpen = $bindable(false), inToolbar = false, labelled = false } = $props();
 
   const gameStore = getContext<GameStore>('GAME_STORE');
@@ -31,7 +32,9 @@
     variant={labelled ? 'pill' : 'standard'}
     items={menuData}
     position={inToolbar ? 'bottom-right' : 'top-right'}
-    ariaLabel={unsaved ? 'Settings (unsaved changes)' : 'Settings'}
+    ariaLabel={unsaved
+      ? uiText('Settings (unsaved changes)', 'Configurações (alterações não salvas)')
+      : uiText('Settings', 'Configurações')}
   />
   {#if unsaved}
     <span class="unsaved-dot" aria-hidden="true"></span>
